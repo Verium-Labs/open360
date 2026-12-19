@@ -67,10 +67,17 @@ void preview_stop(void *token) {
   // waiting on that thread while NSH is tearing down its engine.
   dispatch_async(dispatch_get_main_queue(), ^{
     Open360Preview *preview = CFBridgingRelease(token);
+    AVCaptureVideoPreviewLayer *layer = (AVCaptureVideoPreviewLayer *)preview.host.layer;
     [preview.host removeFromSuperview];
+    layer.session = nil;
+    preview.host.layer = nil;
     AVCaptureSession *old = preview.session;
     dispatch_async(sessionQueue, ^{
-      [old stopRunning];
+      @autoreleasepool {
+        [old stopRunning];
+        for (AVCaptureInput *input in old.inputs)
+          [old removeInput:input];
+      }
     });
   });
 }

@@ -34,6 +34,12 @@ The macOS backend uses IOKit and AVFoundation. Windows uses DirectShow, IAMCamer
 
 ## Diagnostics
 
+### Live preview memory on macOS
+
+On an M3 Pro running macOS 27.0.1 with the original Link, a diagnostic build with explicit preview teardown measured 36.8 MiB before camera use, 127–129 MiB during preview and 84.1, 87.1 and 87.8 MiB after three successive stops. The last reading stayed at 87.7 MiB after another eight seconds. These are sampled physical footprints. The transient startup peak reached 333 MiB.
+
+A minimal AppKit window with an AVFoundation preview started at 16.3 MiB and measured 67.0, 68.0 and 68.4 MiB after stopping. Weak references confirmed the capture session and preview layer were released each time. In open360, `vmmap -summary` showed the default malloc zone's fragmentation rising from about 4 to 43 MiB. A test request for allocator pressure relief returned zero. These short runs suggest a large first-use cost and do not establish long-term behavior.
+
 ### Checking Metal memory on macOS
 
 Run this standalone probe from the repository root to measure the cost of active Metal work without a window, camera or GPUI.
