@@ -6,6 +6,8 @@ unsafe extern "C" {
     #[cfg(target_os = "macos")]
     fn preview_wait(token: *mut c_void) -> i32;
     fn preview_size(h: *mut c_void, width: *mut i32, height: *mut i32);
+    #[cfg(windows)]
+    fn preview_initial_mirror(h: *mut c_void) -> i32;
     fn preview_mirror(h: *mut c_void, enabled: i32) -> i32;
     fn preview_stop(h: *mut c_void);
     #[cfg(windows)]
@@ -183,6 +185,15 @@ impl Camera {
         let (mut width, mut height) = (0, 0);
         unsafe { preview_size(source, &mut width, &mut height) };
         (width > 0 && height > 0).then_some((width as u32, height as u32))
+    }
+    pub fn initial_mirror(&self) -> bool {
+        #[cfg(windows)]
+        unsafe {
+            preview_initial_mirror(self.handle) != 0
+        }
+        // AVFoundation starts with automatic mirroring explicitly disabled.
+        #[cfg(target_os = "macos")]
+        false
     }
     pub fn set_mirrored(&self, enabled: bool) -> bool {
         self.preview_handle()

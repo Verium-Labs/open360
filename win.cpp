@@ -268,6 +268,9 @@ int preview_start(Camera *c, void *w) {
   return 1;
 }
 void preview_stop(Camera *c) { c->stop(); }
+int preview_initial_mirror(Camera *c) {
+  return c->previewControl.p && (c->originalMode & VideoControlFlag_FlipHorizontal);
+}
 int preview_mirror(Camera *c, int enabled) {
   return c->mirror(enabled != 0);
 }

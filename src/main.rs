@@ -165,7 +165,11 @@ impl Open360 {
         }
     }
     fn read_later(&mut self, verify: bool) {
-        self.generation += 1;
+        // Only a newer write supersedes verification. Preview startup can
+        // finish while a preset's readback is still waiting for the camera.
+        if verify {
+            self.generation += 1;
+        }
         self.pending = Some(Readback {
             generation: self.generation,
             old: self.base,
@@ -255,10 +259,11 @@ impl Open360 {
             0 => {
                 self.preview = true;
                 self.resolution = c.preview_size();
-                let failed = self.mirrored && !c.set_mirrored(true);
+                let initial = c.initial_mirror();
+                let failed = self.mirrored != initial && !c.set_mirrored(self.mirrored);
                 self.read_later(false);
                 if failed {
-                    self.mirrored = false;
+                    self.mirrored = initial;
                     "Horizontal flip unavailable for this preview"
                 } else {
                     "Preview on"
@@ -398,9 +403,9 @@ impl Open360 {
         self.remove = false;
         self.renaming = false;
         let target = self.presets[i].1;
-        for j in 0..17 {
+        for (j, value) in target.into_iter().enumerate() {
             if self.ok[j] {
-                self.v[j] = target[j]
+                self.v[j] = value
             }
         }
         self.send()
@@ -541,4 +546,18 @@ fn legacy_preset_with_thumbnail_round_trips() {
     assert_eq!(list[0].2, None);
     list[0].2 = photos::shrink(include_bytes!("../assets/Open360.png").to_vec());
     assert_eq!(parse(&serde_json::to_vec(&list).unwrap()), Some(list));
+}
+
+#[::core::prelude::v1::test]
+fn preview_readback_preserves_pending_write_verification() {
+    let mut s = Open360::new(true);
+    s.recall(1);
+    s.read_later(true);
+    let verification = s.pending.take().unwrap();
+    s.read_later(false);
+    let preview = s.pending.take().unwrap();
+    assert_eq!(verification.generation, s.generation);
+    assert_eq!(preview.generation, s.generation);
+    s.read_later(true);
+    assert_ne!(verification.generation, s.generation);
 }

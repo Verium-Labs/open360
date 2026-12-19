@@ -337,7 +337,9 @@ fn framing(ui: Ui) -> impl IntoElement {
             })),
     );
     let zoom = move |delta: i32| {
-        let disabled = move || ui.read(|s| !s.ok[2] || (s.v[2] + delta).clamp(100, 400) == s.v[2]);
+        // An external stream can wake a parked camera at a different zoom.
+        // Check the limit only after reading its current position.
+        let disabled = move || ui.read(|s| !s.ok[2]);
         let tint = move || rgb(if disabled() { 0x505458 } else { TEXT });
         button()
             .size(px(40.))
@@ -348,8 +350,11 @@ fn framing(ui: Ui) -> impl IntoElement {
                 ui.update(move |s| {
                     if s.ok[2] {
                         s.sync_position();
-                        s.v[2] = (s.v[2] + delta).clamp(100, 400);
-                        s.send();
+                        let zoom = (s.v[2] + delta).clamp(LIMITS[2].0, LIMITS[2].1);
+                        if zoom != s.v[2] {
+                            s.v[2] = zoom;
+                            s.send();
+                        }
                     }
                 })
             })
