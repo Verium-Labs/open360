@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>Open 360</string>
+<key>CFBundleIdentifier</key><string>local.frame.link</string>
+<key>CFBundleName</key><string>Open 360</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleIconFile</key><string>Open360.icns</string>
+<key>CFBundleDisplayName</key><string>Open 360</string>
+<key>CFBundleVersion</key><string>2</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>LSUIElement</key><true/>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSCameraUsageDescription</key><string>Show live video from your Insta360 Link when you choose Preview. A preset thumbnail is saved from video only if you choose Use preview frame.</string>
+</dict></plist>

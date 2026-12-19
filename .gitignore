@@ -1,0 +1,41 @@
+# Rust build output. Commit Cargo.lock for reproducible application builds.
+target/
+**/*.rs.bk
+*.pdb
+*.dSYM/
+
+# Portable packages and local signing material
+/dist/
+/build/
+*.app/
+*.exe
+*.dmg
+*.pkg
+*.msi
+*.p12
+*.pfx
+*.mobileprovision
+*.provisionprofile
+
+# Local camera settings and embedded thumbnails, including atomic saves
+*.presets.json
+*.presets.*.tmp
+*.presets.json.*
+
+# Local environment and diagnostics
+.env
+.env.*
+!.env.example
+*.log
+*.crash
+
+# macOS, Windows and editor files
+.DS_Store
+._*
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/
+.vs/
+*.swp
+*~
