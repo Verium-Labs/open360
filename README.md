@@ -1,33 +1,49 @@
-# Open 360
+# open360
 
-Portable Rust and GPUI controller for the original Insta360 Link (USB 2e1a / 4c01). This is an independent early build for Apple Silicon macOS and x64 Windows. The Windows build has been cross-compiled and inspected but needs a real Windows test.
+Portable Rust and Native Shell controller for the original Insta360 Link (USB 2e1a / 4c01). This is an independent early build for Apple Silicon macOS and x64 Windows. The Windows build has been cross-compiled and inspected but needs a real Windows test.
 
 ## Getting started
 
-Extract the archive into a writable folder in your own account. The app can also read a legacy Frame.presets.json when the new file is absent. Keep Open 360.presets.json beside Open 360.app or Open 360.exe. Double-click the app. No installer, administrative privileges, login item, account, driver replacement, or service is required. The Mac app is locally signed. The Windows executable is unsigned.
+Extract the archive into a writable folder in your own account. The app can also read a legacy Open 360.presets.json or Frame.presets.json when the new file is absent. Keep your existing preset file or open360.presets.json beside open360.app or open360.exe. Double-click the app. No installer, administrative privileges, login item, account, driver replacement, or service is required. The Mac app is locally signed. The Windows executable is unsigned.
 
-On macOS, Open 360 uses a camera icon in the menu bar and has no Dock icon. The window and menu bar share one process. The red close button or Command-W closes the window, stops preview and releases the camera. The menu bar stays available. Choose Show Open 360 to bring the window forward or start a fresh controller with Preview off. Save preset edits before closing. Choose Quit Open 360 or use Command-Q in the window to exit completely. Minimizing keeps the controller running.
+On macOS, open360 uses a camera icon in the menu bar and has no Dock icon. The window and menu bar share one process. The red close button or Command-W closes the window, stops preview and releases the camera. The menu bar stays available. Choose Show open360 to bring the window forward or start a fresh controller with Preview off. Save preset edits before closing. Choose Quit open360 or use Command-Q in the window to exit completely. Minimizing keeps the controller running.
 
-On Mac, Open 360 reads controls when opened. On Windows choose Connect to bind the Link through DirectShow. If a control is unavailable, the driver may not expose it. Use the circular arrow next to the device to read settings. Relaunch after unplugging the camera.
+On Mac, open360 reads controls when opened. On Windows click Preview to connect through DirectShow and start video. If a control is unavailable, the driver may not expose it. Use the refresh icon next to the device to read settings. Relaunch after unplugging the camera.
 
-Choose Preview to start video. On first use, allow macOS camera access if desired and click Preview again. Use Close preview or quit to stop video. Minimizing the window may keep video active. Open 360 has no microphone input, recording, tracking, transcription, or network feature. Camera firmware can retain settings across applications. A camera already in use for a call may respond to framing controls without a separate preview.
+Click Preview or its camera icon at the bottom left to start video. The adjacent arrow opens Horizontal Flip. This mirrors the local preview where supported. The live label shows the stream height. On first use, allow macOS camera access if desired and click Preview again. Click the camera button again or quit to stop video. Minimizing the window may keep video active. open360 has no microphone input, recording, tracking, transcription, or network feature. Camera firmware can retain settings across applications. A camera already in use for a call may respond to framing controls without a separate preview.
+
+The dimmed microphone, mode and capture icons are inactive. Smaller windows hide these groups to preserve space for camera controls.
 
 ## Controls
 
-- Open View and drag the dotted center or press and hold an arrow to pan and tilt. Use + and − for zoom. Start Preview or an active camera stream before adjusting or saving framing.
-- Under Image, green Exposure, White balance and Auto Focus switches mean automatic mode. Turn one off to reveal manual settings. Shutter shows the camera's raw value. Changes are sent on slider release. Click the anti-flicker value to cycle modes. The section reset restores Open 360's defaults for that section.
-- Click a scene to recall it. Use +, type a short name and press Return to save current settings. Right-click a scene and choose Update from camera to save live settings immediately. The Update button does the same for the selected scene. Check the message beside Preview. If the camera is parked, Open 360 keeps the previous framing and saves available image settings.
+- Open View and drag the center or press and hold an arrow to pan and tilt. Use + and − for zoom. Start Preview or an active camera stream before adjusting or saving framing.
+- Under Image, green Exposure, White balance and Auto Focus switches mean automatic mode. Turn one off to reveal manual settings. Shutter shows the camera's raw value. Changes are sent on slider release. Click the anti-flicker value to cycle modes. The section reset restores open360's defaults for that section.
+- Click a scene to recall it. Use +, type a short name and press Return to save current settings. Right-click a scene and choose Update from camera to save live settings immediately. The Update button does the same for the selected scene. Check the message above the preview. If the camera is parked, open360 keeps the previous framing and saves available image settings.
 - Right-click to rename, delete, or change a thumbnail. Choose Use preview frame during a live preview or Choose image for a local file. Updating settings keeps the current thumbnail. Names, settings and optional thumbnails are stored unencrypted in the preset file. Keep it private.
-- Copy Open 360.presets.json with the app to move between computers. Quit before replacing it. The bundled presets were sampled from the original controller. There is no ongoing sync or automatic change to the original application's preset file.
+- Copy open360.presets.json with the app to move between computers. Quit before replacing it. The bundled presets were sampled from the original controller. There is no ongoing sync or automatic change to the original application's preset file.
 
 ## Building
 
-Use Rust 1.100.1 or later. On macOS with Xcode run `sh packaging/mac.sh`. On Windows use the MSVC Rust toolchain, Visual Studio C++ tools and Windows SDK with fxc.exe. Run `cargo build --release --locked` and copy target/release/open360.exe to a writable folder. Run `cargo test --release` for offline tests. The ignored hardware_presets test temporarily changes a live camera and requires an active stream. Only run it when it is safe to change the image.
+Use Rust 1.100.1 or later. On macOS with Xcode run `sh packaging/mac.sh`. On Windows use the MSVC Rust toolchain, Visual Studio C++ tools and Windows SDK. Run `cargo build --release --locked` and copy target/release/open360.exe to a writable folder. Run `cargo test --release` for offline tests. The ignored hardware_presets test temporarily changes a live camera and requires an active stream. Only run it when it is safe to change the image.
 
-The macOS backend uses IOKit and AVFoundation. Windows uses DirectShow, IAMCameraControl, IAMVideoProcAmp and vendor extension controls through IKsControl. The preview uses a separate native video surface. The GPUI 0.3.0 D3D11 renderer under vendor/d3d includes a cross-build fallback using the system D3DCompile function for embedded shaders. Native Windows builds use GPUI's original offline shader compilation. See vendor/d3d/LICENSE-APACHE. USB register references are based on link-ctl 2.2.1, credited in LICENSE-link-ctl. This project has no affiliation with Insta360.
+The interface uses the Rust API of Native Shell 0.10.1 with the native macOS and Windows backends. Its JavaScript runtime and shader effects are disabled. The main build uses published Cargo dependencies. No framework checkout or prototype build is required.
 
-## macOS rendering
+For a camera-free smoke test run `cargo run --release --locked -- --demo`. Preset edits stay in memory and live video is unavailable in this mode. See [the prototype comparisons](prototypes/README.md) for the separate UI benchmarks.
 
-The local Apache-2.0 GPUI macOS 0.3.0 adapter in vendor/macos uses Core Animation for the controller. GPUI still builds the scene, lays out controls, animates, and handles events. The adapter reuses native layers for the app's solid and gradient panels, borders, shadows, text, icons and image tiles. Live video uses a separate AVFoundation layer. The window handles preset names through key events and does not register as an AppKit text input client. Complex input methods may need additional support.
+The macOS backend uses IOKit and AVFoundation. Windows uses DirectShow, IAMCameraControl, IAMVideoProcAmp and vendor extension controls through IKsControl. The preview uses a separate native video surface. USB register references are based on link-ctl 2.2.1, credited in LICENSE-link-ctl. This project has no affiliation with Insta360.
 
-When adding UI, check the primitive coverage in vendor/macos/src/renderer.rs and layers.m. The adapter targets this app's controls. General GPUI paths, native view embedding, arbitrary gradients, transformed sprites and offscreen Metal capture are outside its scope. Windows continues to use D3D11.
+## Diagnostics
+
+### Checking Metal memory on macOS
+
+Run this standalone probe from the repository root to measure the cost of active Metal work without a window, camera or GPUI.
+
+```sh
+mkdir -p target
+clang -fobjc-arc -framework Metal -framework Foundation tools/metal-memory.m -o target/metal-memory
+target/metal-memory
+```
+
+The probe clears the same 64×64 texture 60 times, waiting for each command to finish. It samples the process footprint, the macOS graphics ledger and Metal's currentAllocatedSize in MiB. These counters overlap. Read each column separately.
+
+On an M3 Pro, the graphics ledger rose from 0.09 to 107.72 MiB on the first clear, stayed flat through clear 60 and dropped to 1.48 MiB after two idle seconds. Metal reported 0.94 MiB allocated during the clears. This transient cost can appear even at a fixed window size. When investigating a leak, compare idle footprints after repeated resize cycles on the same machine.

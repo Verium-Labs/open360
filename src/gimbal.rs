@@ -1,18 +1,14 @@
-use super::*;
-use std::{
-    cell::Cell,
-    rc::Rc,
-    time::{Duration, Instant},
-};
+use crate::{Open360, Ui, camera::LIMITS};
+use nsh_core::element::set_timeout;
+use std::time::{Duration, Instant};
+
 #[derive(Default)]
 pub struct Stick {
-    pub origin: Rc<Cell<Point<Pixels>>>,
-    pub hover: Option<usize>,
-    pub offset: (f32, f32),
-    pub drag: Option<Point<Pixels>>,
-    // A directional press moves immediately, then repeats after a short delay.
-    held: Option<(Instant, Instant)>,
+    held: Option<Instant>,
+    dragging: bool,
+    offset: (f32, f32),
 }
+
 pub fn sector(x: f32, y: f32) -> Option<usize> {
     let r = x.hypot(y);
     if r > 64. {
@@ -25,67 +21,24 @@ pub fn sector(x: f32, y: f32) -> Option<usize> {
         Some(if y > 0. { 1 } else { 3 })
     }
 }
+
 impl Stick {
-    pub fn hit(&self, p: Point<Pixels>) -> Option<usize> {
-        let d = p - self.origin.get();
-        sector(f32::from(d.x) - 64., f32::from(d.y) - 64.)
-    }
     pub fn stop(&mut self) {
-        self.drag = None;
-        self.held = None;
-        self.offset = (0., 0.);
+        *self = Self::default();
     }
-    pub fn active(&self) -> bool {
-        self.held.is_some()
+    pub fn grip(&self) -> (f32, f32) {
+        if self.dragging { self.offset } else { (0., 0.) }
+    }
+    pub fn drag(&mut self, x: f32, y: f32) {
+        if self.dragging {
+            let scale = 1f32.min(38. / x.hypot(y).max(1.));
+            self.offset = (x * scale, y * scale);
+        }
     }
 }
+
 impl Open360 {
-    pub fn press_pad(&mut self, p: Point<Pixels>, cx: &mut Context<Self>) {
-        let Some(dir) = self.stick.hit(p) else { return };
-        if !self.ok[0] || !self.ok[1] {
-            return;
-        }
-        self.sync_position();
-        if self.v[1] < -260000 {
-            self.status = "Open preview to wake the Link".into();
-            cx.notify();
-            return;
-        }
-        let t = Instant::now();
-        if dir == 4 {
-            self.stick.drag = Some(p);
-            self.stick.held = Some((t, t))
-        } else {
-            self.stick.offset = [(24., 0.), (0., 24.), (-24., 0.), (0., -24.)][dir];
-            self.stick.held = Some((t, t + Duration::from_millis(320)));
-            self.nudge(cx)
-        }
-        cx.notify()
-    }
-    pub fn move_pad(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
-        if e.pressed_button != Some(MouseButton::Left) && self.stick.active() {
-            self.stick.stop();
-            cx.notify()
-        }
-        if let Some(from) = self.stick.drag {
-            let d = e.position - from;
-            let (x, y) = (f32::from(d.x), f32::from(d.y));
-            let r = x.hypot(y);
-            let scale = 1f32.min(38. / r.max(1.));
-            self.stick.offset = (x * scale, y * scale);
-            cx.notify();
-        }
-        let next = if self.view {
-            self.stick.hit(e.position)
-        } else {
-            None
-        };
-        if self.stick.hover != next {
-            self.stick.hover = next;
-            cx.notify()
-        }
-    }
-    fn nudge(&mut self, cx: &mut Context<Self>) {
+    fn nudge(&mut self) {
         let (x, y) = self.stick.offset;
         if x.hypot(y) < 4. {
             return;
@@ -95,33 +48,91 @@ impl Open360 {
             self.v[i] = (self.v[i] + (d * 300.).round() as i32)
                 .clamp(if i == 1 { -252000 } else { LIMITS[i].0 }, LIMITS[i].1);
         }
-        if self.v == old {
-            return;
-        }
-        self.send(cx);
-    }
-    pub fn tick_pad(&mut self, w: &Window, cx: &mut Context<Self>) {
-        if let Some((start, next)) = self.stick.held {
-            let now = Instant::now();
-            if !self.view
-                || !w.is_window_active()
-                || now.duration_since(start) > Duration::from_secs(8)
-            {
-                self.stick.stop();
-                return;
-            }
-            if now >= next {
-                self.stick.held = Some((start, now + Duration::from_millis(85)));
-                self.nudge(cx)
-            }
-            w.request_animation_frame();
+        if self.v != old {
+            self.send();
         }
     }
 }
-#[::core::prelude::v1::test]
+
+pub fn press(ui: Ui, x: f32, y: f32) {
+    let Some(dir) = sector(x - 64., y - 64.) else {
+        return;
+    };
+    ui.update(move |s| {
+        s.stick.stop();
+        if !s.ok[0] || !s.ok[1] || !s.view {
+            return;
+        }
+        s.sync_position();
+        if s.v[1] < -260000 {
+            s.status = "Open preview to wake the Link".into();
+            return;
+        }
+        let start = Instant::now();
+        s.stick.held = Some(start);
+        s.stick.dragging = dir == 4;
+        if dir != 4 {
+            s.stick.offset = [(24., 0.), (0., 24.), (-24., 0.), (0., -24.)][dir];
+            s.nudge();
+        }
+        repeat(ui, start, if dir == 4 { 85 } else { 320 });
+    });
+}
+
+// One owner-scoped timeout per tick. A previous hold must never resume on a new press.
+fn repeat(ui: Ui, start: Instant, delay: u64) {
+    set_timeout(Duration::from_millis(delay), move || {
+        ui.update(move |s| {
+            if s.stick.held != Some(start) {
+                return;
+            }
+            if !s.view || !s.ok[0] || !s.ok[1] || start.elapsed() >= Duration::from_secs(8) {
+                s.stick.stop();
+                return;
+            }
+            s.nudge();
+            if s.stick.held == Some(start) {
+                repeat(ui, start, 85);
+            }
+        });
+    });
+}
+
+#[test]
 fn directions() {
     assert_eq!(sector(0., 0.), Some(4));
     assert_eq!(sector(45., 9.), Some(0));
     assert_eq!(sector(14., -41.), Some(3));
     assert_eq!(sector(50., 50.), None)
+}
+#[test]
+fn grip_travel_and_release() {
+    let mut stick = Stick {
+        dragging: true,
+        ..Default::default()
+    };
+    stick.drag(60., 80.);
+    let (x, y) = stick.grip();
+    assert!((x.hypot(y) - 38.).abs() < 0.01);
+    stick.stop();
+    stick.drag(10., 10.);
+    assert_eq!(stick.grip(), (0., 0.));
+}
+
+#[test]
+fn nudges_respect_dead_zone_and_keep_tilt_above_park() {
+    let mut s = Open360::new(true);
+    let initial = s.v;
+    s.stick.offset = (2., 2.);
+    s.nudge();
+    assert_eq!(s.v, initial);
+    s.stick.offset = (24., -24.);
+    s.nudge();
+    assert_eq!(&s.v[..2], &[7200, 7200]);
+    s.v[0] = LIMITS[0].1 - 1;
+    s.v[1] = -251999;
+    s.stick.offset = (24., 24.);
+    s.nudge();
+    assert_eq!(&s.v[..2], &[LIMITS[0].1, -252000]);
+    assert_eq!(&s.v[2..], &initial[2..]);
 }

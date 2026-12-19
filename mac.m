@@ -48,36 +48,58 @@ int transfer(LinkHandle h, int write, int unit, int sel, void *buf, int len) {
 void camera_close(LinkHandle h) { (*h)->Release(h); }
 #import <AVFoundation/AVFoundation.h>
 #import <AppKit/AppKit.h>
-static AVCaptureSession *session;
-static AVCaptureVideoPreviewLayer *layer;
-static NSView *host;
+// Owned by one PreviewTarget. The engine can drop a pending preview before it
+// receives the result of the main-thread mount, including during window close.
+@interface Open360Preview : NSObject
+@property(nonatomic, strong) AVCaptureSession *session;
+@property(nonatomic, strong) NSView *host;
+@property(nonatomic, strong) AVCaptureDevice *device;
+@property(nonatomic, strong) dispatch_semaphore_t started;
+@property(nonatomic) BOOL ready;
+@end
+@implementation Open360Preview
+@end
+
 static dispatch_queue_t sessionQueue;
-void preview_stop(LinkHandle camera) {
-  [layer removeFromSuperlayer];
-  layer = nil;
-  [host removeFromSuperview];
-  host = nil;
-  AVCaptureSession *old = session;
-  session = nil;
-  if (old)
+
+void preview_stop(void *token) {
+  // Always release the retained view on AppKit's thread. Avoid synchronously
+  // waiting on that thread while NSH is tearing down its engine.
+  dispatch_async(dispatch_get_main_queue(), ^{
+    Open360Preview *preview = CFBridgingRelease(token);
+    [preview.host removeFromSuperview];
+    AVCaptureSession *old = preview.session;
     dispatch_async(sessionQueue, ^{
       [old stopRunning];
     });
+  });
 }
-int preview_start(LinkHandle camera, void *view) {
+
+int preview_start(void *view, void **token) {
+  NSView *parent = (__bridge NSView *)view;
+  if (!parent.window.isVisible)
+    return 1;
   AVAuthorizationStatus auth =
       [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeVideo];
   if (auth == AVAuthorizationStatusNotDetermined) {
     [AVCaptureDevice requestAccessForMediaType:AVMediaTypeVideo
-                             completionHandler:^(BOOL granted){
-                             }];
+                             completionHandler:^(BOOL granted) { (void)granted; }];
     return 2;
   }
   if (auth != AVAuthorizationStatusAuthorized)
     return 3;
   AVCaptureDevice *link = nil;
+  AVCaptureDeviceType external;
+  if (@available(macOS 14.0, *)) {
+    external = AVCaptureDeviceTypeExternal;
+  } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    external = AVCaptureDeviceTypeExternalUnknown;
+#pragma clang diagnostic pop
+  }
   AVCaptureDeviceDiscoverySession *devices = [AVCaptureDeviceDiscoverySession
-      discoverySessionWithDeviceTypes:@[ AVCaptureDeviceTypeExternalUnknown ]
+      discoverySessionWithDeviceTypes:@[ external ]
                             mediaType:AVMediaTypeVideo
                              position:AVCaptureDevicePositionUnspecified];
   for (AVCaptureDevice *d in devices.devices) {
@@ -99,32 +121,76 @@ int preview_start(LinkHandle camera, void *view) {
   [next addInput:input];
   if ([next canSetSessionPreset:AVCaptureSessionPreset1280x720])
     next.sessionPreset = AVCaptureSessionPreset1280x720;
-  layer = [AVCaptureVideoPreviewLayer layerWithSession:next];
+  AVCaptureVideoPreviewLayer *layer = [AVCaptureVideoPreviewLayer layerWithSession:next];
+  if (layer.connection.isVideoMirroringSupported) {
+    layer.connection.automaticallyAdjustsVideoMirroring = NO;
+    layer.connection.videoMirrored = NO;
+  }
   layer.videoGravity = AVLayerVideoGravityResizeAspect;
-  host = [NSView new];
+  layer.cornerRadius = 9;
+  layer.masksToBounds = YES;
+  // A layer-hosting subview follows its NSH element directly, including
+  // titlebar insets, resizing and backing scale changes.
+  NSView *host = [[NSView alloc] initWithFrame:parent.bounds];
+  host.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+  host.layer = layer;
   host.wantsLayer = YES;
-  host.layer.cornerRadius = 9;
-  host.layer.masksToBounds = YES;
-  [host.layer addSublayer:layer];
-  [(__bridge NSView *)view addSubview:host];
-  session = next;
+  [parent addSubview:host];
+  Open360Preview *preview = [Open360Preview new];
+  preview.started = dispatch_semaphore_create(0);
+  preview.session = next;
+  preview.device = link;
+  preview.host = host;
+  *token = (__bridge_retained void *)preview;
   if (!sessionQueue)
     sessionQueue = dispatch_queue_create("open360.video", DISPATCH_QUEUE_SERIAL);
   dispatch_async(sessionQueue, ^{
     [next startRunning];
+    dispatch_async(dispatch_get_main_queue(), ^{
+      preview.ready = next.isRunning && layer.connection.isActive &&
+          host.window && !host.hiddenOrHasHiddenAncestor && !NSIsEmptyRect(host.visibleRect) &&
+          layer.superlayer && !CGRectIsEmpty(layer.bounds);
+      if (getenv("OPEN360_PREVIEW_DEBUG"))
+        NSLog(@"open360 preview running=%d active=%d attached=%d visible=%@ layer=%@",
+              next.isRunning, layer.connection.isActive, layer.superlayer != nil,
+              NSStringFromRect(host.visibleRect), NSStringFromRect(layer.bounds));
+      dispatch_semaphore_signal(preview.started);
+    });
   });
   return 0;
 }
-void preview_rect(LinkHandle camera, int x, int y, int w, int h) {
-  if (!host)
-    return;
-  [CATransaction begin];
-  [CATransaction setDisableActions:YES];
-  NSView *parent = host.superview;
-  host.frame = NSMakeRect(
-      x, parent.isFlipped ? y : parent.bounds.size.height - y - h, w, h);
-  layer.frame = host.bounds;
-  [CATransaction commit];
+// Only the background worker waits. AppKit remains free to attach the layer.
+int preview_wait(void *token) {
+  Open360Preview *preview = (__bridge Open360Preview *)token;
+  return dispatch_semaphore_wait(preview.started, dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC)) == 0 && preview.ready;
+}
+void preview_size(void *token, int *width, int *height) {
+  @autoreleasepool {
+    Open360Preview *preview = (__bridge Open360Preview *)token;
+    AVCaptureDeviceFormat *format = preview.device.activeFormat;
+    if (!format) return;
+    CMVideoDimensions size = CMVideoFormatDescriptionGetDimensions(format.formatDescription);
+    *width = size.width;
+    *height = size.height;
+  }
+}
+
+int preview_mirror(void *token, int enabled) {
+  Open360Preview *preview = (__bridge Open360Preview *)token;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    // Mirror only the presentation, leaving camera output and captures untouched.
+    AVCaptureVideoPreviewLayer *layer = (AVCaptureVideoPreviewLayer *)preview.host.layer;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    if (layer.connection.isVideoMirroringSupported) {
+      layer.connection.automaticallyAdjustsVideoMirroring = NO;
+      layer.connection.videoMirrored = enabled != 0;
+    } else {
+      layer.affineTransform = CGAffineTransformMakeScale(enabled ? -1 : 1, 1);
+    }
+    [CATransaction commit];
+  });
+  return 1;
 }
 
 // Request one video sample only while the user is assigning a preview thumbnail.
@@ -152,61 +218,27 @@ void preview_rect(LinkHandle camera, int x, int y, int w, int h) {
  }
 }
 @end
-int thumbnail(LinkHandle camera,unsigned char *dest,int capacity) {
- AVCaptureSession *live=session;
- if(!live||!live.isRunning)return 0;
- AVCaptureVideoDataOutput *output=[AVCaptureVideoDataOutput new];
- if(![live canAddOutput:output])return 0;
- Open360Sample *receiver=[Open360Sample new];
- receiver.ready=dispatch_semaphore_create(0);
- [output setSampleBufferDelegate:receiver queue:dispatch_queue_create("open360.thumbnail",DISPATCH_QUEUE_SERIAL)];
- [live addOutput:output];
- dispatch_semaphore_wait(receiver.ready,dispatch_time(DISPATCH_TIME_NOW,900*NSEC_PER_MSEC));
- [output setSampleBufferDelegate:nil queue:NULL];
- [live removeOutput:output];
- NSData *png=receiver.png;
- if(!png||png.length>capacity)return 0;
- memcpy(dest,png.bytes,png.length);return (int)png.length;
-}
-
-#import <malloc/malloc.h>
-
-@interface Open360Menu : NSObject
-@property(nonatomic, strong) NSStatusItem *item;
-@property(nonatomic, assign) void (*action)(bool);
-@end
-
-@implementation Open360Menu
-- (void)selectItem:(NSMenuItem *)sender {
-    BOOL quit = sender.tag == 1;
-    dispatch_async(dispatch_get_main_queue(), ^{ self.action(quit); });
-}
-- (void)windowClosed:(NSNotification *)note {
-    if (![[note.object title] isEqualToString:@"Open 360"]) return;
-    // Let GPUI drop the window, image tiles and camera before trimming idle pages.
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500*NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        if (!NSApp.keyWindow) malloc_zone_pressure_relief(NULL, 0);
-    });
-}
-@end
-
-void install_menu(void (*action)(bool)) {
-    static Open360Menu *controller;
-    controller = [Open360Menu new];
-    controller.action = action;
-    controller.item = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
-    NSStatusBarButton *button = controller.item.button;
-    button.toolTip = @"Open 360";
-    button.image = [NSImage imageWithSystemSymbolName:@"web.camera" accessibilityDescription:@"Open 360"];
-    if (!button.image) button.title = @"360";
-    NSMenu *menu = [NSMenu new];
-    NSMenuItem *show = [menu addItemWithTitle:@"Show Open 360" action:@selector(selectItem:) keyEquivalent:@""];
-    show.target = controller;
-    [menu addItem:[NSMenuItem separatorItem]];
-    NSMenuItem *quit = [menu addItemWithTitle:@"Quit Open 360" action:@selector(selectItem:) keyEquivalent:@"q"];
-    quit.tag = 1;
-    quit.target = controller;
-    controller.item.menu = menu;
-    NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
-    [nc addObserver:controller selector:@selector(windowClosed:) name:NSWindowWillCloseNotification object:nil];
+int thumbnail(void *token, unsigned char *dest, int capacity) {
+  @autoreleasepool {
+    Open360Preview *preview = (__bridge Open360Preview *)token;
+    AVCaptureSession *live = preview.session;
+    if (!live.isRunning)
+      return 0;
+    AVCaptureVideoDataOutput *output = [AVCaptureVideoDataOutput new];
+    if (![live canAddOutput:output])
+      return 0;
+    Open360Sample *receiver = [Open360Sample new];
+    receiver.ready = dispatch_semaphore_create(0);
+    [output setSampleBufferDelegate:receiver
+                             queue:dispatch_queue_create("open360.thumbnail", DISPATCH_QUEUE_SERIAL)];
+    [live addOutput:output];
+    dispatch_semaphore_wait(receiver.ready, dispatch_time(DISPATCH_TIME_NOW, 900 * NSEC_PER_MSEC));
+    [output setSampleBufferDelegate:nil queue:NULL];
+    [live removeOutput:output];
+    NSData *png = receiver.png;
+    if (!png || capacity <= 0 || png.length > (NSUInteger)capacity)
+      return 0;
+    memcpy(dest, png.bytes, png.length);
+    return (int)png.length;
+  }
 }

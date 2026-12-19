@@ -1,6 +1,8 @@
-use super::*;
+use crate::{Open360, Ui};
 use ::image::{ImageReader, imageops::FilterType};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use nsh_core::{element::ImageSrc, prelude::*};
+use std::fs;
 use std::io::Cursor;
 pub fn shrink(data: Vec<u8>) -> Option<String> {
     let mut reader = ImageReader::new(Cursor::new(data))
@@ -25,7 +27,7 @@ pub fn shrink(data: Vec<u8>) -> Option<String> {
     reduced.write_to(&mut png, ::image::ImageFormat::Png).ok()?;
     Some(STANDARD.encode(png.into_inner()))
 }
-pub fn image(encoded: &str) -> Option<std::sync::Arc<gpui::Image>> {
+pub fn image(encoded: &str) -> Option<ImageSrc> {
     if encoded.len() > 150000 {
         return None;
     }
@@ -35,10 +37,10 @@ pub fn image(encoded: &str) -> Option<std::sync::Arc<gpui::Image>> {
     {
         return None;
     }
-    Some(std::sync::Arc::new(gpui::Image::from_bytes(
-        gpui::ImageFormat::Png,
-        data,
-    )))
+    let pixels = ::image::load_from_memory_with_format(&data, ::image::ImageFormat::Png)
+        .ok()?
+        .into_rgba8();
+    Some(ImageSrc::rgba(144, 144, pixels.into_raw()))
 }
 impl Open360 {
     pub fn assign(&mut self, i: usize, pic: Option<String>) {
@@ -46,45 +48,49 @@ impl Open360 {
         next[i].2 = pic;
         self.persist(next);
     }
-    pub fn choose(&mut self, i: usize, cx: &mut Context<Self>) {
-        let entry = self.presets[i].clone();
-        let dialog = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some("Choose image".into()),
-        });
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = dialog.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
-                return;
-            };
-            let thumb = cx
-                .background_executor()
-                .spawn(async move {
-                    let metadata = fs::metadata(&path).ok()?;
-                    if !metadata.is_file() || metadata.len() > 32 << 20 {
-                        return None;
-                    }
-                    shrink(fs::read(path).ok()?)
-                })
-                .await;
-            let _ = this.update(cx, |s, cx| {
-                if s.presets.get(i) != Some(&entry) {
+}
+
+pub fn choose(ui: Ui, i: usize) {
+    let entry = ui.read(|s| s.presets[i].clone());
+    use nsh_core::file_dialog::{FileFilter, OpenDialog};
+    let dialog = nsh_core::element::pick_paths(OpenDialog::files().title("Choose image").filter(
+        FileFilter::new("Images", ["png", "jpg", "jpeg", "webp", "bmp"]),
+    ));
+    drop(spawn(async move {
+        let path = match dialog.await {
+            Ok(Some(paths)) => {
+                let Some(path) = paths.into_iter().next() else {
                     return;
-                }
-                if let Some(pic) = thumb {
-                    s.assign(i, Some(pic))
-                } else {
-                    s.status = "Choose a PNG, JPEG or WebP under 32 MB".into()
-                }
-                cx.notify();
-            });
+                };
+                path
+            }
+            Ok(None) => return,
+            Err(_) => {
+                ui.update(|s| s.status = "Could not open the image picker".into());
+                return;
+            }
+        };
+        let thumb = blocking(move || {
+            let metadata = fs::metadata(&path).ok()?;
+            if !metadata.is_file() || metadata.len() > 32 << 20 {
+                return None;
+            }
+            shrink(fs::read(path).ok()?)
         })
-        .detach();
-    }
+        .await
+        .ok()
+        .flatten();
+        ui.update(move |s| {
+            if s.presets.get(i) != Some(&entry) {
+                return;
+            }
+            if let Some(pic) = thumb {
+                s.assign(i, Some(pic))
+            } else {
+                s.status = "Choose a PNG, JPEG, BMP or WebP under 32 MB".into();
+            }
+        });
+    }));
 }
 #[::core::prelude::v1::test]
 fn thumbnail_roundtrip() {

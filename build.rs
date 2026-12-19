@@ -5,8 +5,6 @@ fn main() {
     let mut b = cc::Build::new();
     if mac {
         b.flag("-fobjc-arc");
-        println!("cargo:rerun-if-changed=layers.m");
-        b.file("layers.m");
     } else {
         b.cpp(true).cpp_link_stdlib(None);
         if std::env::var("CARGO_CFG_TARGET_ENV").unwrap() == "gnu" {
@@ -21,7 +19,9 @@ fn main() {
             "AppKit",
             "AVFoundation",
             "QuartzCore",
-            "CoreImage","CoreMedia","CoreGraphics",
+            "CoreImage",
+            "CoreMedia",
+            "CoreGraphics",
         ] {
             println!("cargo:rustc-link-lib=framework={lib}");
         }

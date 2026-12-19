@@ -37,9 +37,25 @@ struct Camera {
   Ref<IGraphBuilder> graph;
   Ref<IMediaControl> run;
   Ref<IVideoWindow> video;
+  Ref<IPin> previewPin;
+  Ref<IAMVideoControl> previewControl;
+  long originalMode = 0;
   bool init = false;
+  bool mirror(bool enabled) {
+    if (!video.p || !previewPin.p || !previewControl.p) return false;
+    long mode;
+    if (FAILED(previewControl->GetMode(previewPin.p, &mode))) return false;
+    long next = enabled ? mode | VideoControlFlag_FlipHorizontal
+                        : mode & ~VideoControlFlag_FlipHorizontal;
+    return mode == next || SUCCEEDED(previewControl->SetMode(previewPin.p, next));
+  }
   ~Camera() { stop(); }
   void stop() {
+    if (previewControl.p) {
+      mirror((originalMode & VideoControlFlag_FlipHorizontal) != 0);
+      previewControl.reset();
+    }
+    previewPin.reset();
     if (run.p)
       run->Stop();
     if (video.p) {
@@ -202,6 +218,17 @@ struct Camera {
         FAILED(graph->QueryInterface(IID_IVideoWindow, video.out())) ||
         FAILED(graph->QueryInterface(IID_IMediaControl, run.out())))
       return false;
+    // Only touch a dedicated preview pin. Capture pins may feed other clients.
+    long caps = 0;
+    if (FAILED(builder->FindPin(source.p, PINDIR_OUTPUT, &PIN_CATEGORY_PREVIEW,
+                                &MEDIATYPE_Video, FALSE, 0, &previewPin.p)) ||
+        FAILED(source->QueryInterface(IID_IAMVideoControl, previewControl.out())) ||
+        FAILED(previewControl->GetCaps(previewPin.p, &caps)) ||
+        !(caps & VideoControlFlag_FlipHorizontal) ||
+        FAILED(previewControl->GetMode(previewPin.p, &originalMode))) {
+      previewControl.reset();
+      previewPin.reset();
+    }
     video->put_AutoShow(OAFALSE);
     if (FAILED(video->put_Owner((OAHWND)owner)))
       return false;
@@ -232,12 +259,27 @@ int transfer(Camera *c, int w, int u, int s, void *d, int n) {
   return !c->io(w, u, s, d, n);
 }
 int preview_start(Camera *c, void *w) {
+  DWORD pid = 0;
+  if (!GetWindowThreadProcessId((HWND)w, &pid) || pid != GetCurrentProcessId())
+    return 1;
   if (c->start((HWND)w))
     return 0;
   c->stop();
   return 1;
 }
 void preview_stop(Camera *c) { c->stop(); }
+int preview_mirror(Camera *c, int enabled) {
+  return c->mirror(enabled != 0);
+}
+void preview_size(Camera *c, int *width, int *height) {
+  Ref<IBasicVideo> v;
+  long w, h;
+  if (c->graph.p && SUCCEEDED(c->graph->QueryInterface(IID_IBasicVideo, v.out())) &&
+      SUCCEEDED(v->GetVideoSize(&w, &h))) {
+    *width = w;
+    *height = h;
+  }
+}
 void preview_rect(Camera *c, int x, int y, int w, int h) {
   if (c->video.p) {
     long a = w, b = h;

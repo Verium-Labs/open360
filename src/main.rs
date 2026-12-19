@@ -1,11 +1,18 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod camera;
+mod controls;
+mod device;
 mod gimbal;
-mod motion;
+mod modes;
 mod photos;
+mod scenes;
+mod toolbar;
 mod view;
 use camera::*;
-use gpui::{prelude::*, *};
+use nsh_core::{
+    element::ImageSrc,
+    prelude::{Owner, Signal, Stored, set_timeout, signal, stored},
+};
 use std::{fs, path::PathBuf};
 type Presets = Vec<(String, Values, Option<String>)>;
 fn file() -> Option<PathBuf> {
@@ -13,7 +20,11 @@ fn file() -> Option<PathBuf> {
     if cfg!(target_os = "macos") && p.ends_with("Contents/MacOS") {
         p = p.parent()?.parent()?.parent()?.to_path_buf();
     }
-    let current = p.join("Open 360.presets.json");
+    let current = p.join("open360.presets.json");
+    let previous = p.join("Open 360.presets.json");
+    if !current.exists() && previous.is_file() {
+        return Some(previous);
+    }
     let old = p.join("Frame.presets.json");
     Some(if !current.exists() && old.is_file() {
         old
@@ -58,34 +69,35 @@ fn merge_camera(old: Values, camera: Values, ok: [bool; 17]) -> (Values, bool) {
     (merged, framing)
 }
 struct Open360 {
-    motion: motion::Motion,
+    pending: Option<Readback>,
+    starting: bool,
     stick: gimbal::Stick,
-    menu: Option<(usize, f32)>,
     renaming: bool,
-    thumbs: Vec<Option<std::sync::Arc<gpui::Image>>>,
+    thumbs: Vec<Option<ImageSrc>>,
     cam: Option<Camera>,
     v: Values,
     base: Values,
     ok: [bool; 17],
     preview: bool,
+    mirrored: bool,
+    resolution: Option<(u32, u32)>,
     view: bool,
     image: bool,
     presets: Presets,
     selected: Option<usize>,
     edit: Option<String>,
     remove: bool,
-    focus: FocusHandle,
     drag: Option<usize>,
     generation: u64,
     status: String,
     demo: bool,
 }
 impl Open360 {
-    fn new(cx: &mut Context<Self>, demo: bool) -> Self {
+    fn new(demo: bool) -> Self {
         let mut s = Self {
-            motion: Default::default(),
+            pending: None,
+            starting: false,
             stick: Default::default(),
-            menu: None,
             renaming: false,
             thumbs: vec![],
             cam: None,
@@ -93,8 +105,10 @@ impl Open360 {
             base: DEFAULT,
             ok: [demo; 17],
             preview: false,
-            view: false,
-            image: true,
+            view: true,
+            image: false,
+            mirrored: false,
+            resolution: None,
             presets: if demo {
                 let mut b = DEFAULT;
                 b[2] = 155;
@@ -105,7 +119,6 @@ impl Open360 {
             selected: None,
             edit: None,
             remove: false,
-            focus: cx.focus_handle(),
             drag: None,
             generation: 0,
             status: "Select Connect to read camera controls".into(),
@@ -124,6 +137,8 @@ impl Open360 {
             return;
         }
         self.preview = false;
+        self.resolution = None;
+        self.starting = false;
         self.cam = None;
         self.cam = Camera::open();
         self.refresh()
@@ -149,43 +164,44 @@ impl Open360 {
             self.status = "Connect your original Insta360 Link".into()
         }
     }
-    fn read_later(&mut self, verify: bool, cx: &mut Context<Self>) {
+    fn read_later(&mut self, verify: bool) {
         self.generation += 1;
-        let generation = self.generation;
-        let old = self.base;
-        let target = self.v;
-        cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(if verify {
-                    800
-                } else {
-                    1700
-                }))
-                .await;
-            let _ = this.update(cx, |s, cx| {
-                if s.generation != generation || s.drag.is_some() {
-                    return;
-                }
-                let Some(c) = &s.cam else { return };
-                let (actual, ok) = c.read();
-                let mismatch = (0..17).find(|&i| {
-                    verify
-                        && s.ok[i]
-                        && active(i, &target)
-                        && old[i] != target[i]
-                        && (!ok[i] || (actual[i] - target[i]).abs() > if i < 2 { 3600 } else { 0 })
-                });
-                if let Some(i) = mismatch {
-                    s.status = format!("{} wasn’t applied. Check the preview and retry.", NAMES[i]);
-                    s.selected = None;
-                }
-                s.v = actual;
-                s.base = actual;
-                s.ok = ok;
-                cx.notify()
-            });
-        })
-        .detach();
+        self.pending = Some(Readback {
+            generation: self.generation,
+            old: self.base,
+            target: self.v,
+            verify,
+        });
+    }
+    fn verify(&mut self, job: Readback) {
+        let Readback {
+            generation,
+            old,
+            target,
+            verify,
+        } = job;
+        if self.generation != generation || self.drag.is_some() {
+            return;
+        }
+        let Some(c) = &self.cam else { return };
+        if self.preview {
+            self.resolution = c.preview_size();
+        }
+        let (actual, ok) = c.read();
+        let mismatch = (0..17).find(|&i| {
+            verify
+                && self.ok[i]
+                && active(i, &target)
+                && old[i] != target[i]
+                && (!ok[i] || (actual[i] - target[i]).abs() > if i < 2 { 3600 } else { 0 })
+        });
+        if let Some(i) = mismatch {
+            self.status = format!("{} wasn’t applied. Check the preview and retry.", NAMES[i]);
+            self.selected = None;
+        }
+        self.v = actual;
+        self.base = actual;
+        self.ok = ok;
     }
     fn sync_position(&mut self) {
         if let Some(c) = &self.cam {
@@ -198,7 +214,7 @@ impl Open360 {
             }
         }
     }
-    fn send(&mut self, cx: &mut Context<Self>) {
+    fn send(&mut self) {
         if self.demo {
             self.base = self.v;
             return;
@@ -206,7 +222,7 @@ impl Open360 {
         let Some(c) = &self.cam else { return };
         match c.apply(self.v, self.base, self.ok) {
             Ok(_) => {
-                self.read_later(true, cx);
+                self.read_later(true);
                 self.base = self.v;
                 self.status = if self.ok.iter().all(|x| *x) {
                     "Connected"
@@ -221,23 +237,32 @@ impl Open360 {
             }
         }
     }
-    fn toggle_preview(&mut self, w: &Window, cx: &mut Context<Self>) {
-        if self.demo {
+    fn flip(&mut self) {
+        let next = !self.mirrored;
+        if self.preview && self.cam.as_ref().is_some_and(|c| !c.set_mirrored(next)) {
+            self.status = "Horizontal flip unavailable for this preview".into();
             return;
         }
+        self.mirrored = next;
+    }
+    fn preview_result(&mut self, result: Result<camera::PreviewTarget, i32>) {
+        if !self.starting {
+            return;
+        }
+        self.starting = false;
         let Some(c) = &self.cam else { return };
-        if self.preview {
-            c.stop();
-            self.preview = false;
-            self.status = "Preview closed".into();
-            return;
-        }
-        self.status = match c.preview(w) {
+        self.status = match result.map_or_else(|e| e, |target| c.preview(target)) {
             0 => {
                 self.preview = true;
-                c.rect(w);
-                self.read_later(false, cx);
-                "Preview on"
+                self.resolution = c.preview_size();
+                let failed = self.mirrored && !c.set_mirrored(true);
+                self.read_later(false);
+                if failed {
+                    self.mirrored = false;
+                    "Horizontal flip unavailable for this preview"
+                } else {
+                    "Preview on"
+                }
             }
             2 => "Allow camera access, then click Preview again",
             3 => "Camera access denied in System Settings",
@@ -362,7 +387,7 @@ impl Open360 {
         }
         self.persist(next);
     }
-    fn recall(&mut self, i: usize, cx: &mut Context<Self>) {
+    fn recall(&mut self, i: usize) {
         self.sync_position();
         if !self.ok.iter().any(|x| *x) {
             self.status = "Connect the camera first".into();
@@ -378,160 +403,55 @@ impl Open360 {
                 self.v[j] = target[j]
             }
         }
-        self.send(cx)
+        self.send()
     }
-    fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if e.keystroke.key == "escape" {
-            self.menu = None;
-            self.remove = false;
-            self.stick.stop();
-            cx.notify();
-        }
-        if e.keystroke.modifiers.platform && matches!(e.keystroke.key.as_str(), "q" | "w") {
-            if e.keystroke.key == "w" {
-                window.remove_window()
-            } else {
-                cx.quit()
-            }
-            return;
-        }
-        if let Some(t) = self.edit.as_mut() {
-            let k = &e.keystroke;
-            match k.key.as_str() {
-                "escape" => self.edit = None,
-                "enter" => self.save(),
-                "backspace" => {
-                    t.pop();
-                }
-                _ => {
-                    if !k.modifiers.platform && !k.modifiers.control && t.chars().count() < 18 {
-                        if k.key == "space" {
-                            t.push(' ')
-                        } else if let Some(ch) = k
-                            .key_char
-                            .as_ref()
-                            .or_else(|| (k.key.chars().count() == 1).then_some(&k.key))
-                            .and_then(|v| v.chars().next())
-                            .filter(|c| !c.is_control())
-                        {
-                            t.push(ch)
-                        }
-                    }
-                }
-            }
-            cx.notify();
-        }
-    }
-    fn slide(&mut self, i: usize, x: Pixels, w: &Window) {
-        let t = ((f32::from(x) - f32::from(w.viewport_size().width) + 250.) / 220.).clamp(0., 1.);
-        let (a, b) = match i {
-            4 => (50, 6400),
-            5 => (1, 1000),
-            _ => LIMITS[i],
-        };
-        let mut n = a + ((b - a) as f32 * t).round() as i32;
-        if i == 6 {
-            n = (n as f32 / 10.).round() as i32 * 10;
-        }
-        if i == 8 {
-            n = n / 50 * 50;
-        }
-        self.v[i] = n;
-    }
-}
-fn main() {
-    let demo = std::env::args().any(|v| v == "--demo");
-    let app = gpui_platform::application().with_assets(view::Icons);
-    #[cfg(target_os = "macos")]
-    let app = app
-        .with_windowing(WindowingRequest::Headless)
-        .with_quit_mode(QuitMode::Explicit);
-    #[cfg(target_os = "macos")]
-    app.on_reopen(move |cx| show_controller(cx, demo));
-    #[cfg(not(target_os = "macos"))]
-    let app = app.with_quit_mode(QuitMode::LastWindowClosed);
-    app.run(move |cx| {
-        #[cfg(target_os = "macos")]
-        {
-            // AppKit runs menu actions on the main thread. Retain only a weak app handle.
-            MENU_APP.with(|state| {
-                let _ = state.set((cx.to_async(), demo));
-            });
-            unsafe {
-                install_menu(menu_action);
-            }
-        }
-        show_controller(cx, demo);
-    })
 }
 
-#[cfg(target_os = "macos")]
-thread_local! {
-    static MENU_APP: std::cell::OnceCell<(AsyncApp,bool)> = const { std::cell::OnceCell::new() };
-}
-#[cfg(target_os = "macos")]
-unsafe extern "C" {
-    fn install_menu(action: extern "C" fn(bool));
-}
-#[cfg(target_os = "macos")]
-extern "C" fn menu_action(quit: bool) {
-    MENU_APP.with(|state| {
-        if let Some((app, demo)) = state.get() {
-            app.update(|cx| {
-                if quit {
-                    cx.quit()
-                } else {
-                    show_controller(cx, *demo)
-                }
-            });
-        }
-    });
+struct Readback {
+    generation: u64,
+    old: Values,
+    target: Values,
+    verify: bool,
 }
 
-fn show_controller(cx: &mut App, demo: bool) {
-    if let Some(handle) = cx.windows().first() {
-        cx.activate(true);
-        let _ = handle.update(cx, |_, window, _| window.activate_window());
-        return;
-    }
-    let size0 = cx
-        .primary_display()
-        .map(|d| d.bounds().size)
-        .unwrap_or(size(px(1150.), px(840.)));
-    let bounds = Bounds::centered(
-        None,
-        size(
-            (size0.width - px(64.)).min(px(1160.)),
-            (size0.height - px(100.)).min(px(870.)),
-        ),
-        cx,
-    );
-    cx.open_window(
-        WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            window_min_size: Some(size(px(780.), px(540.))),
-            titlebar: Some(TitlebarOptions {
-                title: Some("Open 360".into()),
-                appears_transparent: cfg!(target_os = "macos"),
-                traffic_light_position: if cfg!(target_os = "macos") {
-                    Some(point(px(15.), px(15.)))
-                } else {
-                    None
-                },
-            }),
-            ..Default::default()
-        },
-        move |window, cx| {
-            cx.new(|cx| {
-                let s = Open360::new(cx, demo);
-                window.focus(&s.focus, cx);
-                s
-            })
-        },
-    )
-    .detach_and_log_err(cx);
-    cx.activate(true);
+// A window owns the camera and its timers. Signals hold only copyable handles,
+// so callbacks cannot keep a closed controller or a USB session alive.
+#[derive(Clone, Copy)]
+struct Ui {
+    state: Stored<Open360>,
+    revision: Signal<u64>,
+    owner: Owner,
 }
+impl Ui {
+    fn new(demo: bool) -> Self {
+        Self {
+            state: stored(Open360::new(demo)),
+            revision: signal(0),
+            owner: Owner::current(),
+        }
+    }
+    fn read<T>(self, f: impl FnOnce(&Open360) -> T) -> T {
+        self.revision.get();
+        self.state.with(|s| f(s))
+    }
+    fn update<T>(self, f: impl FnOnce(&mut Open360) -> T) -> T {
+        let (output, pending) = self.state.with(|s| (f(s), s.pending.take()));
+        self.revision.update(|n| *n += 1);
+        if let Some(job) = pending {
+            self.schedule(job);
+        }
+        output
+    }
+    fn schedule(self, job: Readback) {
+        let delay = std::time::Duration::from_millis(if job.verify { 800 } else { 1700 });
+        self.owner
+            .run(|| set_timeout(delay, move || self.update(|s| s.verify(job))));
+    }
+}
+fn main() -> std::process::ExitCode {
+    view::run()
+}
+
 #[::core::prelude::v1::test]
 fn validate_presets() {
     let mut p = vec![("Stand".to_string(), DEFAULT, None)];

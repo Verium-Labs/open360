@@ -1,0 +1,16 @@
+[package]
+name = "open360-nsh"
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[workspace]
+
+[profile.release]
+opt-level = "s"
+strip = true
+
+[dependencies]
+nsh-core = { path = "../target/nsh-src/crates/nsh-core", default-features = false }
+nsh-base = { path = "../target/nsh-src/crates/nsh-base", default-features = false }
+nsh-platform-macos = { path = "../target/nsh-src/crates/nsh-platform-macos", default-features = false }

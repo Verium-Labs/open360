@@ -1,0 +1,13 @@
+[package]
+name = "open360-iced"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+iced = { version = "0.14", default-features = false, features = ["thread-pool", "image-without-codecs", "crisp"] }
+
+[features]
+default = ["software"]
+software = ["iced/tiny-skia"]
+gpu = ["iced/wgpu"]

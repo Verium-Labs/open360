@@ -1,0 +1,14 @@
+[package]
+name = "open360-rune"
+edition = "2024"
+version = "0.1.0"
+publish = false
+
+[workspace]
+
+[profile.release]
+opt-level = "s"
+strip = true
+
+[dependencies]
+rune = { path = "../target/rune-src/crates/rune", default-features = false, features = ["desktop-shell", "cpu-boot", "embedded-fonts", "metal-backend", "metal-wgsl-compiler", "partial-damage", "retained-paint", "png"] }

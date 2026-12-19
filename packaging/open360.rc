@@ -9,11 +9,11 @@ BEGIN
  BEGIN
   BLOCK "040904B0"
   BEGIN
-   VALUE "FileDescription", "Open 360\0"
+   VALUE "FileDescription", "open360\0"
    VALUE "FileVersion", "0.1.0\0"
-   VALUE "InternalName", "Open 360\0"
-   VALUE "OriginalFilename", "Open 360.exe\0"
-   VALUE "ProductName", "Open 360\0"
+   VALUE "InternalName", "open360\0"
+   VALUE "OriginalFilename", "open360.exe\0"
+   VALUE "ProductName", "open360\0"
    VALUE "ProductVersion", "0.1.0\0"
   END
  END
