@@ -1,4 +1,4 @@
-use crate::{Open360, Ui};
+use super::{Open360, Ui};
 use ::image::{ImageReader, imageops::FilterType};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use nsh_core::{element::ImageSrc, prelude::*};
@@ -28,7 +28,7 @@ pub fn shrink(data: Vec<u8>) -> Option<String> {
     Some(STANDARD.encode(png.into_inner()))
 }
 pub fn image(encoded: &str) -> Option<ImageSrc> {
-    if encoded.len() > 150000 {
+    if encoded.len() >= crate::presets::THUMBNAIL_LIMIT {
         return None;
     }
     let data = STANDARD.decode(encoded).ok()?;
@@ -42,16 +42,15 @@ pub fn image(encoded: &str) -> Option<ImageSrc> {
         .into_rgba8();
     Some(ImageSrc::rgba(144, 144, pixels.into_raw()))
 }
-impl Open360 {
-    pub fn assign(&mut self, i: usize, pic: Option<String>) {
-        let mut next = self.presets.clone();
-        next[i].2 = pic;
-        self.persist(next);
-    }
+pub(super) fn thumbnails(app: &Open360) -> Vec<Option<ImageSrc>> {
+    app.presets()
+        .iter()
+        .map(|p| p.thumbnail.as_deref().and_then(image))
+        .collect()
 }
 
 pub fn choose(ui: Ui, i: usize) {
-    let entry = ui.read(|s| s.presets[i].clone());
+    let entry = ui.read(|s| s.presets()[i].clone());
     use nsh_core::file_dialog::{FileFilter, OpenDialog};
     let dialog = nsh_core::element::pick_paths(OpenDialog::files().title("Choose image").filter(
         FileFilter::new("Images", ["png", "jpg", "jpeg", "webp", "bmp"]),
@@ -81,7 +80,7 @@ pub fn choose(ui: Ui, i: usize) {
         .ok()
         .flatten();
         ui.update(move |s| {
-            if s.presets.get(i) != Some(&entry) {
+            if s.presets().get(i) != Some(&entry) {
                 return;
             }
             if let Some(pic) = thumb {
@@ -94,7 +93,22 @@ pub fn choose(ui: Ui, i: usize) {
 }
 #[::core::prelude::v1::test]
 fn thumbnail_roundtrip() {
-    let result = shrink(include_bytes!("../assets/Open360.png").to_vec()).unwrap();
+    let result = shrink(include_bytes!("../../assets/Open360.png").to_vec()).unwrap();
     assert!(image(&result).is_some());
     assert!(shrink(vec![1, 2, 3]).is_none());
+}
+
+#[::core::prelude::v1::test]
+fn demo_thumbnail_cache_tracks_assignment_and_removal() {
+    let mut app = Open360::new(true);
+    let initial = app.presets_revision();
+    let picture = shrink(include_bytes!("../../assets/Open360.png").to_vec()).unwrap();
+    app.assign(0, Some(picture));
+    let assigned = app.presets_revision();
+    assert_ne!(assigned, initial);
+    assert!(thumbnails(&app)[0].is_some());
+
+    app.assign(0, None);
+    assert_ne!(app.presets_revision(), assigned);
+    assert!(thumbnails(&app)[0].is_none());
 }

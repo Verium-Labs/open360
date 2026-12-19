@@ -32,6 +32,25 @@ For a camera-free smoke test run `cargo run --release --locked -- --demo`. Prese
 
 The macOS backend uses IOKit and AVFoundation. Windows uses DirectShow, IAMCameraControl, IAMVideoProcAmp and vendor extension controls through IKsControl. The preview uses a separate native video surface. USB register references are based on link-ctl 2.2.1, credited in LICENSE-link-ctl. This project has no affiliation with Insta360.
 
+## Development
+
+The application is a single binary crate. Keep control rules in [settings](src/settings.rs), where they can be tested without opening a camera. The order of the 17 values is shared by the device register table and existing preset files. Changing that order requires a migration.
+
+- [Camera](src/camera.rs) reads and applies controls. [Registers](src/camera/registers.rs) encodes device messages. Only [FFI](src/camera/ffi.rs) uses unsafe Rust and owns native handles from `mac.m` and `win.cpp`.
+- [Presets](src/presets.rs) validates settings and handles the portable JSON format, legacy names and file replacement. A save checks for external edits before replacing the file. Concurrent writers can still race, so use one controller per preset file.
+- [App](src/app.rs) coordinates camera controls, [preview](src/app/preview.rs), [scene operations](src/app/scenes.rs) and [delayed verification](src/app/readback.rs). Controller tests can use demo mode without a window or camera.
+- [UI](src/ui/mod.rs) owns window state, thumbnail caching, input callbacks and timers. It forwards actions to the controller and schedules the readbacks the controller requests.
+
+Run these checks at the repository root before submitting changes. The separate prototype projects are outside this build.
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```
+
+Use `cargo fmt` to apply standard Rust formatting. Clippy catches additional correctness and style issues beyond compiler warnings. The [Rust workflow](.github/workflows/rust.yml) runs these checks on macOS and Windows. The live hardware test stays opt-in.
+
 ## Diagnostics
 
 ### Live preview memory on macOS

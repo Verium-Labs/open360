@@ -1,6 +1,11 @@
 fn main() {
-    let mac = std::env::var("CARGO_CFG_TARGET_OS").unwrap() == "macos";
-    let file = if mac { "mac.m" } else { "win.cpp" };
+    let target = std::env::var("CARGO_CFG_TARGET_OS").expect("Cargo target OS");
+    let file = match target.as_str() {
+        "macos" => "mac.m",
+        "windows" => "win.cpp",
+        other => panic!("open360 supports macOS and Windows. Unsupported target {other}"),
+    };
+    let mac = target == "macos";
     println!("cargo:rerun-if-changed={file}");
     let mut b = cc::Build::new();
     if mac {

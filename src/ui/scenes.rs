@@ -1,4 +1,5 @@
-use crate::{Open360, Ui, camera::Camera, photos};
+use super::{Open360, Ui, photos};
+use crate::presets::MAX_NAME_CHARS;
 use nsh_base::{button, input};
 use nsh_core::{
     element::desktop::{MenuItem, popup_menu},
@@ -11,44 +12,19 @@ const LIGHT: u32 = 0xffffff;
 const SURFACE: u32 = 0x36393c;
 const RED: u32 = 0xff9898;
 
-fn cancel(s: &mut Open360) {
-    s.edit = None;
-    s.renaming = false;
-    s.remove = false;
-}
-
-fn start_new(s: &mut Open360) {
-    if s.presets.len() >= 12 {
-        s.status = "12 preset limit".into()
-    } else if !s.ok.iter().any(|ok| *ok) {
-        s.status = "Connect the camera first".into()
-    } else {
-        cancel(s);
-        s.selected = None;
-        s.edit = Some(String::new());
-    }
-}
-
 fn menu(ui: Ui, i: usize) {
     let (connected, live, photo) = ui.read(|s| {
         (
-            s.cam.is_some() || s.demo,
-            s.preview,
-            s.presets[i].2.is_some(),
+            s.has_camera() || s.demo(),
+            s.preview().is_live(),
+            s.presets()[i].thumbnail.is_some(),
         )
     });
     let mut items = vec![
         MenuItem::new("Apply preset")
             .disabled(!connected)
             .on_select(move || ui.update(|s| s.recall(i))),
-        MenuItem::new("Rename…").on_select(move || {
-            ui.update(|s| {
-                s.selected = Some(i);
-                s.renaming = true;
-                s.remove = false;
-                s.edit = Some(s.presets[i].0.clone());
-            })
-        }),
+        MenuItem::new("Rename…").on_select(move || ui.update(|s| s.rename(i))),
         MenuItem::new("Update from camera")
             .disabled(!connected)
             .on_select(move || ui.update(|s| s.update_camera(i))),
@@ -57,12 +33,7 @@ fn menu(ui: Ui, i: usize) {
             .disabled(!live)
             .on_select(move || {
                 ui.update(|s| {
-                    if let Some(pic) = s
-                        .cam
-                        .as_ref()
-                        .and_then(Camera::snapshot)
-                        .and_then(photos::shrink)
-                    {
+                    if let Some(pic) = s.snapshot().and_then(photos::shrink) {
                         s.assign(i, Some(pic))
                     } else {
                         s.status = "No preview frame available. Try again.".into()
@@ -77,12 +48,9 @@ fn menu(ui: Ui, i: usize) {
         );
     }
     items.push(MenuItem::separator());
-    items.push(MenuItem::new("Delete preset…").on_select(move || {
-        ui.update(|s| {
-            s.selected = Some(i);
-            s.remove = true;
-        })
-    }));
+    items.push(
+        MenuItem::new("Delete preset…").on_select(move || ui.update(|s| s.request_delete(i))),
+    );
     drop(popup_menu(items));
 }
 
@@ -113,15 +81,9 @@ fn edit(ui: Ui) -> impl IntoElement {
                 .text_color(rgb(LIGHT))
                 .placeholder("Preset name…")
                 .auto_focus(true)
-                .max_length(18)
-                .value(move || ui.read(|s| s.edit.clone().unwrap_or_default()))
-                .on_change(move |name: &str| {
-                    ui.update(|s| {
-                        if let Some(current) = &mut s.edit {
-                            *current = name.to_owned()
-                        }
-                    })
-                })
+                .max_length(MAX_NAME_CHARS as u32)
+                .value(move || ui.read(|s| s.editing_name().unwrap_or_default().to_owned()))
+                .on_change(move |name: &str| ui.update(|s| s.change_name(name)))
                 .on_submit(move |_: &str| ui.update(Open360::save)),
         )
         .child(
@@ -129,20 +91,20 @@ fn edit(ui: Ui) -> impl IntoElement {
                 .flex_row()
                 .gap(px(8.))
                 .child(action("Save", MINT, move || ui.update(Open360::save)))
-                .child(action("Cancel", LIGHT, move || ui.update(cancel))),
+                .child(action("Cancel", LIGHT, move || ui.update(Open360::cancel))),
         )
 }
 
 fn tile(ui: Ui, i: usize) -> impl IntoElement {
-    let selected = move || ui.read(|s| s.selected == Some(i));
-    let thumb = move || ui.read(|s| s.thumbs.get(i).cloned().flatten());
+    let selected = move || ui.read(|s| s.selected() == Some(i));
+    let thumb = move || ui.thumbnail(i);
     let frame = move || {
         ui.read(|s| {
             let v = s
-                .presets
+                .presets()
                 .get(i)
-                .map(|p| p.1)
-                .unwrap_or(crate::camera::DEFAULT);
+                .map(|p| p.values)
+                .unwrap_or(crate::settings::DEFAULT);
             let side = 34. * 100. / v[2] as f32;
             let x = (48. - side) * (0.5 + v[0] as f32 / 1044000.);
             let y = (48. - side) * (0.5 - v[1] as f32 / 720000.);
@@ -188,19 +150,26 @@ fn tile(ui: Ui, i: usize) -> impl IntoElement {
         .on_context_menu(move |_: &ContextMenuEvent| menu(ui, i))
         .child(thumbnail)
         .child(
-            text(move || ui.read(|s| s.presets.get(i).map(|p| p.0.clone()).unwrap_or_default()))
-                .text_color(move || rgb(if selected() { LIGHT } else { MUTED }))
-                .text_size(px(12.))
-                .truncate()
-                .text_center()
-                .w_full(),
+            text(move || {
+                ui.read(|s| {
+                    s.presets()
+                        .get(i)
+                        .map(|p| p.name.clone())
+                        .unwrap_or_default()
+                })
+            })
+            .text_color(move || rgb(if selected() { LIGHT } else { MUTED }))
+            .text_size(px(12.))
+            .truncate()
+            .text_center()
+            .w_full(),
         )
 }
 
 pub fn scenes(ui: Ui) -> impl IntoElement {
-    let selected = move || ui.read(|s| s.selected);
-    let removing = move || ui.read(|s| s.remove && s.selected.is_some());
-    let editing = move || ui.read(|s| s.edit.is_some());
+    let selected = move || ui.read(|s| s.selected());
+    let removing = move || ui.read(|s| s.removing());
+    let editing = move || ui.read(|s| s.editing_name().is_some());
     let normal = move || !editing() && !removing();
     let options = move || selected().is_some() && normal();
     let help = "Use + to save a scene. Click to apply or right-click for more options.";
@@ -235,7 +204,7 @@ pub fn scenes(ui: Ui) -> impl IntoElement {
                 .justify_center()
                 .label("Add scene")
                 .tooltip(text("Add scene"))
-                .on_press(move || ui.update(start_new))
+                .on_press(move || ui.update(Open360::start_new))
                 .child(view().w(px(13.)).h(px(1.)).bg(rgb(MUTED)))
                 .child(view().absolute().h(px(13.)).w(px(1.)).bg(rgb(MUTED)))
         }));
@@ -245,13 +214,15 @@ pub fn scenes(ui: Ui) -> impl IntoElement {
             .gap(px(6.))
             .child(action("Update", LIGHT, move || {
                 ui.update(|s| {
-                    if let Some(i) = s.selected {
+                    if let Some(i) = s.selected() {
                         s.update_camera(i)
                     }
                 })
             }))
             .child(action("Delete", RED, move || {
-                ui.update(|s| s.remove = true)
+                if let Some(i) = selected() {
+                    ui.update(|s| s.request_delete(i))
+                }
             }))
             .child(action("•••", LIGHT, move || {
                 if let Some(i) = selected() {
@@ -267,9 +238,9 @@ pub fn scenes(ui: Ui) -> impl IntoElement {
                     ui.read(|s| {
                         format!(
                             "Delete “{}”?",
-                            s.selected
-                                .and_then(|i| s.presets.get(i))
-                                .map(|p| p.0.as_str())
+                            s.selected()
+                                .and_then(|i| s.presets().get(i))
+                                .map(|p| p.name.as_str())
                                 .unwrap_or_default()
                         )
                     })
@@ -282,21 +253,15 @@ pub fn scenes(ui: Ui) -> impl IntoElement {
                     .flex_row()
                     .gap(px(8.))
                     .child(action("Confirm delete", RED, move || {
-                        ui.update(|s| {
-                            if let Some(i) = s.selected {
-                                let mut next = s.presets.clone();
-                                next.remove(i);
-                                s.persist(next);
-                            }
-                        })
+                        ui.update(Open360::delete_selected)
                     }))
-                    .child(action("Cancel", LIGHT, move || ui.update(cancel))),
+                    .child(action("Cancel", LIGHT, move || ui.update(Open360::cancel))),
             )
     };
     let tiles = move || {
         scroll().horizontal().h(px(74.)).scrollbar(false).child(
             view().flex_row().gap(px(4.)).child(each(
-                move || ui.read(|s| (0..s.presets.len()).collect::<Vec<_>>()),
+                move || ui.read(|s| (0..s.presets().len()).collect::<Vec<_>>()),
                 |i| *i,
                 move |id, _| tile(ui, id.get_untracked()),
             )),
@@ -314,7 +279,7 @@ pub fn scenes(ui: Ui) -> impl IntoElement {
         .child(when(editing, move || view().px(px(24.)).child(edit(ui))))
         .child(when(removing, move || view().px(px(24.)).child(confirm())))
         .child(when(
-            move || !editing() && !removing() && ui.read(|s| s.presets.is_empty()),
+            move || !editing() && !removing() && ui.read(|s| s.presets().is_empty()),
             || {
                 text("Use + to save this view and image.")
                     .mx(px(24.))
@@ -323,44 +288,10 @@ pub fn scenes(ui: Ui) -> impl IntoElement {
             },
         ))
         .child(when(
-            move || !editing() && !removing() && ui.read(|s| !s.presets.is_empty()),
+            move || !editing() && !removing() && ui.read(|s| !s.presets().is_empty()),
             move || view().px(px(20.)).child(tiles()),
         ))
         .child(when(options, move || {
             view().px(px(24.)).child(selected_actions())
         }))
-}
-
-#[test]
-fn demo_scene_creation_rename_and_thumbnail() {
-    let mut s = Open360::new(true);
-    let initial = s.presets.clone();
-    s.v[2] = 170;
-    start_new(&mut s);
-    s.edit = Some(initial[0].0.clone());
-    s.save();
-    assert_eq!(s.presets, initial);
-    s.edit = Some("Desk".into());
-    s.save();
-    let i = initial.len();
-    let saved = s.presets[i].1;
-    assert_eq!(saved[2], 170);
-
-    s.v[2] = 200;
-    s.selected = Some(i);
-    s.renaming = true;
-    s.edit = Some("Desk closeup".into());
-    s.save();
-    assert_eq!(s.presets[i].1, saved);
-    assert_eq!(s.presets[i].0, "Desk closeup");
-
-    let thumb = photos::shrink(include_bytes!("../assets/Open360.png").to_vec()).unwrap();
-    s.assign(i, Some(thumb));
-    assert!(s.thumbs[i].is_some());
-    s.assign(i, None);
-    assert!(s.thumbs[i].is_none());
-    s.recall(i);
-    assert_eq!(s.v, saved);
-    cancel(&mut s);
-    assert!(!s.renaming && !s.remove && s.edit.is_none());
 }

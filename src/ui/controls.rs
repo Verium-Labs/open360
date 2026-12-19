@@ -1,8 +1,6 @@
-use crate::{
-    Ui,
-    camera::{DEFAULT, LIMITS, NAMES, active},
-    gimbal,
-};
+use super::{Ui, gimbal};
+use crate::app::Panel;
+use crate::settings::{LIMITS, NAMES, active};
 use nsh_base::{SliderValue, button, slider};
 use nsh_core::{element::desktop::current_window, prelude::*};
 
@@ -32,15 +30,15 @@ fn adjustment(ui: Ui, i: usize) -> impl IntoElement {
         8 => 50.,
         _ => 1.,
     };
-    let enabled = move || ui.read(|s| s.ok[i]);
+    let enabled = move || ui.read(|s| s.available(i));
     // Preview the draft locally so unrelated camera writes cannot commit it mid-drag.
     let draft = signal(None::<i32>);
     let current = move || {
         ui.read(|s| {
-            if s.drag == Some(i) {
-                draft.get().unwrap_or(s.v[i])
+            if s.dragging(i) {
+                draft.get().unwrap_or(s.values()[i])
             } else {
-                s.v[i]
+                s.values()[i]
             }
         })
     };
@@ -61,21 +59,12 @@ fn adjustment(ui: Ui, i: usize) -> impl IntoElement {
         .on_change(move |next: &SliderValue| {
             if let SliderValue::Single(v) = *next {
                 draft.set(Some(v as i32));
-                ui.update(move |s| s.drag = Some(i));
+                ui.update(move |s| s.begin_drag(i));
             }
         })
         .on_change_end(move |next: &SliderValue| {
             if let SliderValue::Single(v) = *next {
-                ui.update(move |s| {
-                    if s.drag != Some(i) {
-                        return;
-                    }
-                    s.drag = None;
-                    if s.ok[i] && active(i, &s.v) {
-                        s.v[i] = (v as i32).clamp(min, max);
-                        s.send();
-                    }
-                });
+                ui.update(move |s| s.finish_drag(i, (v as i32).clamp(min, max)));
                 draft.set(None);
             }
         });
@@ -108,30 +97,16 @@ fn adjustment(ui: Ui, i: usize) -> impl IntoElement {
 }
 
 fn setting(ui: Ui, i: usize) -> impl IntoElement {
-    let enabled = move || ui.read(|s| s.ok[i]);
-    let (lo, hi) = LIMITS[i];
-    let on = move || ui.read(|s| s.v[i] == hi);
+    let enabled = move || ui.read(|s| s.available(i));
+    let (_, hi) = LIMITS[i];
+    let on = move || ui.read(|s| s.values()[i] == hi);
     button()
         .h(px(44.))
         .flex_row()
         .items_center()
         .justify_between()
         .disabled(move || !enabled())
-        .on_press(move || {
-            ui.update(move |s| {
-                if !s.ok[i] {
-                    return;
-                }
-                s.v[i] = if i == 14 {
-                    (s.v[i] + 1) % 4
-                } else if s.v[i] == hi {
-                    lo
-                } else {
-                    hi
-                };
-                s.send();
-            })
-        })
+        .on_press(move || ui.update(move |s| s.toggle_setting(i)))
         .child(
             view()
                 .flex_row()
@@ -155,7 +130,7 @@ fn setting(ui: Ui, i: usize) -> impl IntoElement {
         .child(when(
             move || enabled() && i == 14,
             move || {
-                text(move || ui.read(|s| ["Off", "50Hz", "60Hz", "Auto"][s.v[14] as usize]))
+                text(move || ui.read(|s| ["Off", "50Hz", "60Hz", "Auto"][s.values()[14] as usize]))
                     .text_size(px(13.))
                     .text_color(rgb(TEXT))
             },
@@ -201,25 +176,10 @@ fn chevron(angle: f32, tint: u32) -> impl IntoElement {
         }))
 }
 
-fn header(ui: Ui, framing: bool) -> impl IntoElement {
-    let open = move || ui.read(|s| if framing { s.view } else { s.image });
-    let toggle = move || {
-        ui.update(move |s| {
-            s.stick.stop();
-            s.drag = None;
-            if framing {
-                s.view = !s.view;
-                if s.view {
-                    s.image = false;
-                }
-            } else {
-                s.image = !s.image;
-                if s.image {
-                    s.view = false;
-                }
-            }
-        })
-    };
+fn header(ui: Ui, panel: Panel) -> impl IntoElement {
+    let framing = panel == Panel::Framing;
+    let open = move || ui.read(|s| s.panel() == Some(panel));
+    let toggle = move || ui.update(move |s| s.toggle_panel(panel));
     view()
         .flex_row()
         .items_center()
@@ -248,16 +208,7 @@ fn header(ui: Ui, framing: bool) -> impl IntoElement {
                         .justify_center()
                         .accessibility_label("Reset")
                         .on_press(move || {
-                            ui.update(move |s| {
-                                s.stick.stop();
-                                s.drag = None;
-                                for i in if framing { 0..3 } else { 3..17 } {
-                                    if s.ok[i] {
-                                        s.v[i] = DEFAULT[i];
-                                    }
-                                }
-                                s.send();
-                            })
+                            ui.update(move |s| s.reset_controls(panel))
                         })
                         .child(svg(nsh_core::element::ImageSrc::svg_markup(
                             r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#85888c" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 2.5v3h3 M2.5 5.5a5.5 5.5 0 1 1 0 5"/></svg>"##
@@ -281,7 +232,7 @@ fn header(ui: Ui, framing: bool) -> impl IntoElement {
 }
 
 fn framing(ui: Ui) -> impl IntoElement {
-    let enabled = move || ui.read(|s| s.ok[0] && s.ok[1]);
+    let enabled = move || ui.read(|s| s.available(0) && s.available(1));
     let mut pad = view()
         .size(px(128.))
         .rounded_full()
@@ -339,25 +290,14 @@ fn framing(ui: Ui) -> impl IntoElement {
     let zoom = move |delta: i32| {
         // An external stream can wake a parked camera at a different zoom.
         // Check the limit only after reading its current position.
-        let disabled = move || ui.read(|s| !s.ok[2]);
+        let disabled = move || ui.read(|s| !s.available(2));
         let tint = move || rgb(if disabled() { 0x505458 } else { TEXT });
         button()
             .size(px(40.))
             .items_center()
             .justify_center()
             .disabled(disabled)
-            .on_press(move || {
-                ui.update(move |s| {
-                    if s.ok[2] {
-                        s.sync_position();
-                        let zoom = (s.v[2] + delta).clamp(LIMITS[2].0, LIMITS[2].1);
-                        if zoom != s.v[2] {
-                            s.v[2] = zoom;
-                            s.send();
-                        }
-                    }
-                })
-            })
+            .on_press(move || ui.update(move |s| s.zoom(delta)))
             .child(
                 view()
                     .size(px(14.))
@@ -394,8 +334,8 @@ fn framing(ui: Ui) -> impl IntoElement {
                 .child(
                     text(move || {
                         ui.read(|s| {
-                            if s.ok[2] {
-                                value(2, s.v[2])
+                            if s.available(2) {
+                                value(2, s.values()[2])
                             } else {
                                 "—".into()
                             }
@@ -415,7 +355,7 @@ fn image_controls(ui: Ui) -> impl IntoElement {
             panel = panel.child(setting(ui, i));
         } else {
             panel = panel.child(when(
-                move || ui.read(|s| active(i, &s.v)),
+                move || ui.read(|s| active(i, s.values())),
                 move || adjustment(ui, i),
             ));
         }
@@ -449,20 +389,22 @@ pub fn controls(ui: Ui) -> impl IntoElement {
     current_window().on_focus_change(move |focused| {
         if !focused {
             ui.update(|s| {
-                s.stick.stop();
-                s.drag = None;
+                s.stop_input();
             });
         }
     });
     view()
         .pl(px(24.))
         .pr(px(16.))
-        .child(header(ui, true))
-        .child(when(move || ui.read(|s| s.view), move || framing(ui)))
-        .child(view().h(px(1.)).bg(rgb(RULE)))
-        .child(header(ui, false))
+        .child(header(ui, Panel::Framing))
         .child(when(
-            move || ui.read(|s| s.image),
+            move || ui.read(|s| s.panel() == Some(Panel::Framing)),
+            move || framing(ui),
+        ))
+        .child(view().h(px(1.)).bg(rgb(RULE)))
+        .child(header(ui, Panel::Image))
+        .child(when(
+            move || ui.read(|s| s.panel() == Some(Panel::Image)),
             move || view().pr(px(4.)).pb(px(16.)).child(image_controls(ui)),
         ))
         .child(view().h(px(1.)).bg(rgb(RULE)))

@@ -1,4 +1,4 @@
-use crate::Ui;
+use super::Ui;
 use nsh_core::{element::ImageSrc, prelude::*};
 
 // The Link's offset gimbal, rotating head and hinged monitor mount.
@@ -28,7 +28,7 @@ const LINK: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="82" height
 const REFRESH: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18"><path d="M3 7a6.3 6.3 0 1 1 0 4M3 3v4h4" stroke="#95999d" fill="none" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
 
 pub fn device(ui: Ui) -> impl IntoElement {
-    let connected = move || ui.read(|s| s.cam.is_some() && s.ok.iter().any(|ok| *ok));
+    let connected = move || ui.read(|s| s.connected());
     view()
         .flex_none()
         .flex_row()
@@ -55,7 +55,7 @@ pub fn device(ui: Ui) -> impl IntoElement {
                         .items_center()
                         .gap(px(6.))
                         .child(view().size(px(6.)).rounded_full().bg(move || {
-                            rgb(if connected() || ui.read(|s| s.demo) {
+                            rgb(if connected() || ui.read(|s| s.demo()) {
                                 0x00e897
                             } else {
                                 0x868a8f
@@ -63,7 +63,7 @@ pub fn device(ui: Ui) -> impl IntoElement {
                         }))
                         .child(
                             text(move || {
-                                if ui.read(|s| s.demo) {
+                                if ui.read(|s| s.demo()) {
                                     "Demo"
                                 } else if connected() {
                                     "Connected"
@@ -83,15 +83,7 @@ pub fn device(ui: Ui) -> impl IntoElement {
                 .justify_center()
                 .label("Refresh")
                 .tooltip(text("Refresh"))
-                .on_press(move || {
-                    ui.update(|s| {
-                        if s.cam.is_some() && s.ok.iter().any(|ok| *ok) {
-                            s.refresh()
-                        } else {
-                            s.connect()
-                        }
-                    })
-                })
+                .on_press(move || ui.update(|s| s.reconnect()))
                 .child(svg(ImageSrc::svg_markup(REFRESH)).size(px(16.))),
         )
 }

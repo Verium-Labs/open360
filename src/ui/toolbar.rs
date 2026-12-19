@@ -1,4 +1,4 @@
-use crate::Ui;
+use super::{Preview, Ui};
 use nsh_base::{button, popover};
 use nsh_core::{element::ImageSrc, prelude::*};
 
@@ -24,7 +24,7 @@ fn arrow() -> impl IntoElement {
 }
 
 fn settings(ui: Ui) -> impl IntoElement {
-    let on = move || ui.read(|s| s.mirrored);
+    let on = move || ui.read(|s| s.mirrored());
     popover()
         .placement(Placement::Top)
         .offset(px(4.))
@@ -89,7 +89,7 @@ pub fn camera_buttons(ui: Ui, host: ElementRef) -> impl IntoElement {
         .items_center()
         .justify_center()
         .child(when(
-            move || ui.read(|s| s.preview),
+            move || ui.read(|s| s.preview().is_live()),
             || {
                 icon(
                     "M4 4h11q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M17 9l5-3v12l-5-3M6 8h1",
@@ -98,7 +98,7 @@ pub fn camera_buttons(ui: Ui, host: ElementRef) -> impl IntoElement {
             },
         ))
         .child(when(
-            move || ui.read(|s| !s.preview),
+            move || ui.read(|s| !s.preview().is_live()),
             || {
                 icon(
                     "M3 3l18 18M8 4h7q2 0 2 2v7M17 9l5-3v12M2 7v11q0 2 2 2h12",
@@ -127,27 +127,25 @@ pub fn camera_buttons(ui: Ui, host: ElementRef) -> impl IntoElement {
                         .items_center()
                         .accessibility_label(move || {
                             ui.read(|s| {
-                                if s.preview {
+                                if s.preview().is_live() {
                                     Some("Stop preview".into())
                                 } else {
                                     Some("Start preview".into())
                                 }
                             })
                         })
-                        .on_press(move || crate::view::toggle(ui, host))
+                        .on_press(move || super::view::toggle(ui, host))
                         .child(camera)
                         .child(divider())
                         .child(
                             view().w(px(65.)).items_center().child(
                                 text(move || {
-                                    ui.read(|s| {
-                                        if s.starting {
-                                            return "Opening…".to_string();
+                                    ui.read(|s| match s.preview() {
+                                        Preview::Opening => "Opening…".to_string(),
+                                        Preview::Live(Some((_, height))) => format!("{height}p"),
+                                        Preview::Closed | Preview::Live(None) => {
+                                            "Preview".to_string()
                                         }
-                                        s.resolution.map_or_else(
-                                            || "Preview".to_string(),
-                                            |(_, h)| format!("{h}p"),
-                                        )
                                     })
                                 })
                                 .text_color(rgb(0xc7c9cb))

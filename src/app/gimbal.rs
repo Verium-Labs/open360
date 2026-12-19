@@ -1,25 +1,11 @@
-use crate::{Open360, Ui, camera::LIMITS};
-use nsh_core::element::set_timeout;
+use super::{Open360, Panel};
+use crate::settings::LIMITS;
 use std::time::{Duration, Instant};
-
 #[derive(Default)]
 pub struct Stick {
     held: Option<Instant>,
     dragging: bool,
     offset: (f32, f32),
-}
-
-pub fn sector(x: f32, y: f32) -> Option<usize> {
-    let r = x.hypot(y);
-    if r > 64. {
-        None
-    } else if r <= 22. {
-        Some(4)
-    } else if x.abs() > y.abs() {
-        Some(if x > 0. { 0 } else { 2 })
-    } else {
-        Some(if y > 0. { 1 } else { 3 })
-    }
 }
 
 impl Stick {
@@ -52,58 +38,43 @@ impl Open360 {
             self.send();
         }
     }
-}
 
-pub fn press(ui: Ui, x: f32, y: f32) {
-    let Some(dir) = sector(x - 64., y - 64.) else {
-        return;
-    };
-    ui.update(move |s| {
-        s.stick.stop();
-        if !s.ok[0] || !s.ok[1] || !s.view {
-            return;
+    pub(crate) fn begin_hold(&mut self, dir: usize) -> Option<Instant> {
+        self.stick.stop();
+        if !self.ok[0] || !self.ok[1] || self.panel != Some(Panel::Framing) {
+            return None;
         }
-        s.sync_position();
-        if s.v[1] < -260000 {
-            s.status = "Open preview to wake the Link".into();
-            return;
+        self.sync_position();
+        if crate::settings::parked(&self.v) {
+            self.status = "Open preview to wake the Link".into();
+            return None;
         }
         let start = Instant::now();
-        s.stick.held = Some(start);
-        s.stick.dragging = dir == 4;
+        self.stick.held = Some(start);
+        self.stick.dragging = dir == 4;
         if dir != 4 {
-            s.stick.offset = [(24., 0.), (0., 24.), (-24., 0.), (0., -24.)][dir];
-            s.nudge();
+            self.stick.offset = [(24., 0.), (0., 24.), (-24., 0.), (0., -24.)][dir];
+            self.nudge();
         }
-        repeat(ui, start, if dir == 4 { 85 } else { 320 });
-    });
-}
 
-// One owner-scoped timeout per tick. A previous hold must never resume on a new press.
-fn repeat(ui: Ui, start: Instant, delay: u64) {
-    set_timeout(Duration::from_millis(delay), move || {
-        ui.update(move |s| {
-            if s.stick.held != Some(start) {
-                return;
-            }
-            if !s.view || !s.ok[0] || !s.ok[1] || start.elapsed() >= Duration::from_secs(8) {
-                s.stick.stop();
-                return;
-            }
-            s.nudge();
-            if s.stick.held == Some(start) {
-                repeat(ui, start, 85);
-            }
-        });
-    });
-}
+        Some(start)
+    }
+    pub(crate) fn continue_hold(&mut self, start: Instant) -> bool {
+        if self.stick.held != Some(start) {
+            return false;
+        }
+        if self.panel != Some(Panel::Framing)
+            || !self.ok[0]
+            || !self.ok[1]
+            || start.elapsed() >= Duration::from_secs(8)
+        {
+            self.stick.stop();
+            return false;
+        }
+        self.nudge();
 
-#[test]
-fn directions() {
-    assert_eq!(sector(0., 0.), Some(4));
-    assert_eq!(sector(45., 9.), Some(0));
-    assert_eq!(sector(14., -41.), Some(3));
-    assert_eq!(sector(50., 50.), None)
+        self.stick.held == Some(start)
+    }
 }
 #[test]
 fn grip_travel_and_release() {

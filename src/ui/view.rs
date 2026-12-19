@@ -1,5 +1,5 @@
-use crate::{Ui, camera, controls, scenes};
-use crate::{device, modes, toolbar};
+use super::{Ui, camera, controls, scenes};
+use super::{device, modes, toolbar};
 use nsh_core::{
     desktop::{QuitMode, WindowAttributes},
     element::{ImageSrc, desktop},
@@ -12,7 +12,7 @@ use nsh_platform_windows as platform;
 
 #[cfg(target_os = "macos")]
 fn logo(size: u32) -> ImageSrc {
-    let pixels = ::image::load_from_memory(include_bytes!("../assets/Open360.png"))
+    let pixels = ::image::load_from_memory(include_bytes!("../../assets/Open360.png"))
         .expect("embedded app icon")
         .thumbnail(size, size)
         .into_rgba8();
@@ -20,30 +20,7 @@ fn logo(size: u32) -> ImageSrc {
 }
 
 pub(crate) fn toggle(ui: Ui, host: ElementRef) {
-    let start = ui.update(|s| {
-        if s.demo {
-            s.status = "Demo mode · Live preview requires a camera".into();
-            return false;
-        }
-        if s.cam.is_none() {
-            s.connect();
-            if s.cam.is_none() {
-                return false;
-            }
-        }
-        if s.preview {
-            s.cam.as_ref().unwrap().stop();
-            s.preview = false;
-            s.resolution = None;
-            s.status = "Preview closed".into();
-        } else if !s.starting {
-            s.starting = true;
-            s.status = "Opening preview…".into();
-            return true;
-        }
-        false
-    });
-    if start {
+    if ui.update(super::Open360::toggle_preview) {
         // Keep the request tied to the controller window.
         ui.owner.run(|| {
             spawn(async move {
@@ -58,7 +35,7 @@ pub(crate) fn toggle(ui: Ui, host: ElementRef) {
 }
 
 fn preview(ui: Ui, host: ElementRef) -> impl IntoElement {
-    let artwork = ::image::load_from_memory(include_bytes!("../assets/preview.png"))
+    let artwork = ::image::load_from_memory(include_bytes!("../../assets/preview.png"))
         .expect("preview artwork")
         .thumbnail(1024, 384)
         .into_rgba8();
@@ -108,23 +85,20 @@ fn preview(ui: Ui, host: ElementRef) -> impl IntoElement {
         .on_layout(move |b: &nsh_core::Bounds<nsh_core::Points>| {
             offset.set(b.size.height.0 * 0.092);
             #[cfg(windows)]
-            if ui.read(|s| s.preview)
+            if ui.read(|s| s.preview().is_live())
                 && let Some(node) = host.node()
             {
                 spawn(async move {
                     if let Ok(target) = camera::preview_target(node).await {
-                        ui.read(|s| {
-                            if s.preview
-                                && let Some(c) = &s.cam
-                            {
-                                c.rect(target)
-                            }
-                        });
+                        ui.read(|s| s.resize_preview(target));
                     }
                 });
             }
         })
-        .child(when(move || ui.read(|s| !s.preview), placeholder))
+        .child(when(
+            move || ui.read(|s| !s.preview().is_live()),
+            placeholder,
+        ))
 }
 
 fn controller() -> impl IntoElement {
@@ -132,9 +106,7 @@ fn controller() -> impl IntoElement {
     let host = element_ref();
     on_key("escape", move |_| {
         ui.update(|s| {
-            s.edit = None;
-            s.renaming = false;
-            s.remove = false;
+            s.cancel();
             s.stick.stop();
         })
     });
