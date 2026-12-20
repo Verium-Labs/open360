@@ -212,7 +212,7 @@ fn general(ui: Ui) -> impl IntoElement {
         .find(|(code, _)| *code == prefs.language)
         .unwrap_or(&LANGUAGES[0])
         .1;
-    view()
+    let body = view()
         .gap(px(25.))
         .child(field("Language", language.into(), DOWN, move || {
             drop(desktop::popup_menu(
@@ -339,4 +339,42 @@ fn general(ui: Ui) -> impl IntoElement {
                 ),
             ),
         )
+        .child(heading(concat!("Open360 Link ", env!("CARGO_PKG_VERSION"))));
+    #[cfg(updater)]
+    if crate::updates::ready() {
+        use crate::updates;
+        return body.child(dynamic(move || {
+            revision.get();
+            let p = palette();
+            view().gap(px(12.)).children(
+                [
+                    ("Check for Updates…", false),
+                    ("Automatically check for updates", true),
+                ]
+                .map(|(key, toggle)| {
+                    let label = tr(key);
+                    let value = if toggle && updates::automatic() {
+                        format!("✓  {label}")
+                    } else {
+                        label
+                    };
+                    button(400.)
+                        .h(px(37.))
+                        .rounded(px(8.))
+                        .bg(rgb(p.control))
+                        .accessibility_label(value.clone())
+                        .on_press(move || {
+                            if toggle {
+                                updates::toggle();
+                                revision.update(|n| *n += 1);
+                            } else {
+                                updates::check();
+                            }
+                        })
+                        .child(text(value).text_size(px(13.)).text_color(rgb(p.text)))
+                }),
+            )
+        }));
+    }
+    body
 }

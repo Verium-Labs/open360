@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [blacksmith-6vcpu-macos-26, blacksmith-4vcpu-windows-2025]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -24,6 +24,7 @@ jobs:
       RUSTUP_TOOLCHAIN: stable
     steps:
       - uses: actions/checkout@v4
+      - run: bash packaging/update-sdk.sh
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
       - run: cargo fmt --check
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -31,9 +32,13 @@ jobs:
       - run: cargo test --locked
       - name: Build and verify macOS disk image
         if: runner.os == 'macOS'
-        run: sh packaging/dmg.sh
+        run: |
+          python3 packaging/test_updates.py
+          sh packaging/dmg.sh
       - name: Build and verify Windows installer and portable ZIP
         if: runner.os == 'Windows'
+        env:
+          OPEN360_DISPOSABLE: '1'
         shell: pwsh
         run: |
           if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
@@ -46,8 +51,8 @@ jobs:
         if: github.ref_type == 'tag'
         run: |
           version=$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[] | select(.name == "open360") | .version')
-          if [[ "$GITHUB_REF_NAME" != "v$version" || ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+$ ]]; then
-            echo "Expected an alpha tag matching Cargo version $version" >&2
+          if [[ "$GITHUB_REF_NAME" != "v$version" || ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-alpha\.[0-9]+)?$ ]]; then
+            echo "Expected a tag matching Cargo version $version" >&2
             exit 1
           fi
           mkdir release
@@ -63,26 +68,4 @@ jobs:
           name: release-${{ runner.os }}
           path: release/
           if-no-files-found: error
-          retention-days: 1
-
-  prerelease:
-    if: github.ref_type == 'tag'
-    needs: check
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: release-*
-          merge-multiple: true
-          path: release
-      - name: Publish alpha downloads
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false \
-            --title "Open360 Link $GITHUB_REF_NAME" --generate-notes \
-            --notes "Early alpha for testing. The macOS app is locally signed and unnotarized. Windows builds are unsigned." \
-            release/*.dmg release/*-Setup.exe release/*-Portable.zip
+          retention-days: 7

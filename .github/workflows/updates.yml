@@ -1,0 +1,44 @@
+name: Update feeds
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-pages
+
+jobs:
+  publish:
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    environment: github-pages
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - name: Restore both channels from published release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # Stable releases also graduate alpha testers to the stable channel.
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" --slurp |
+            jq -r 'add | map(select(.draft == false and any(.assets[]; .name == "macos.xml"))) | sort_by(.published_at) | reverse | .[].tag_name' > tags
+          for channel in alpha stable; do
+            pattern='^v[0-9]+\.[0-9]+\.[0-9]+$'
+            if [[ "$channel" == alpha ]]; then pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-alpha\.[0-9]+)?$'; fi
+            tag=$(grep -m1 -E "$pattern" tags || true)
+            if [[ -z "$tag" && "$channel" == stable ]]; then continue; fi
+            test -n "$tag"
+            dir="site/updates/$channel"
+            for feed in macos windows portable; do
+              gh release download "$tag" --pattern "$feed.xml" --dir "$dir"
+              test -s "$dir/$feed.xml"
+            done
+          done
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4

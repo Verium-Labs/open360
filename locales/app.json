@@ -1,5 +1,7 @@
 {
   "en": {
+    "Check for Updates…": "Check for Updates…",
+    "Automatically check for updates": "Automatically check for updates",
     "Settings": "Settings",
     "General": "General",
     "Camera": "Camera",
@@ -128,6 +130,8 @@
     "%{value} wasn’t applied. Check the preview and retry.": "%{value} wasn’t applied. Check the preview and retry."
   },
   "es": {
+    "Check for Updates…": "Buscar actualizaciones…",
+    "Automatically check for updates": "Buscar actualizaciones automáticamente",
     "Settings": "Configuración",
     "General": "General",
     "Camera": "Cámara",
@@ -256,6 +260,8 @@
     "%{value} wasn’t applied. Check the preview and retry.": "No se aplicó %{value}. Comprueba la vista previa y reinténtalo."
   },
   "fr": {
+    "Check for Updates…": "Rechercher des mises à jour…",
+    "Automatically check for updates": "Rechercher automatiquement les mises à jour",
     "Settings": "Réglages",
     "General": "Général",
     "Camera": "Caméra",
@@ -384,6 +390,8 @@
     "%{value} wasn’t applied. Check the preview and retry.": "%{value} non appliqué. Vérifiez l’aperçu et réessayez."
   },
   "ru": {
+    "Check for Updates…": "Проверить обновления…",
+    "Automatically check for updates": "Проверять обновления автоматически",
     "Settings": "Настройки",
     "General": "Общие",
     "Camera": "Камера",
@@ -512,6 +520,8 @@
     "%{value} wasn’t applied. Check the preview and retry.": "Не удалось применить «%{value}». Проверьте просмотр и повторите."
   },
   "pt": {
+    "Check for Updates…": "Verificar atualizações…",
+    "Automatically check for updates": "Verificar atualizações automaticamente",
     "Settings": "Configurações",
     "General": "Geral",
     "Camera": "Câmera",
@@ -640,6 +650,8 @@
     "%{value} wasn’t applied. Check the preview and retry.": "%{value} não aplicado. Verifique a prévia e tente novamente."
   },
   "ar": {
+    "Check for Updates…": "التحقق من وجود تحديثات…",
+    "Automatically check for updates": "التحقق من التحديثات تلقائيًا",
     "Settings": "الإعدادات",
     "General": "عام",
     "Camera": "الكاميرا",
@@ -768,6 +780,8 @@
     "%{value} wasn’t applied. Check the preview and retry.": "لم يتم تطبيق %{value}. تحقق من المعاينة وأعد المحاولة."
   },
   "zh": {
+    "Check for Updates…": "检查更新…",
+    "Automatically check for updates": "自动检查更新",
     "Settings": "设置",
     "General": "常规",
     "Camera": "相机",

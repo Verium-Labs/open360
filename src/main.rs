@@ -9,7 +9,12 @@ mod preferences;
 mod presets;
 mod settings;
 mod ui;
+#[cfg(updater)]
+mod updates;
 
 fn main() -> std::process::ExitCode {
-    ui::run()
+    let result = ui::run();
+    #[cfg(all(windows, updater))]
+    updates::cleanup();
+    result
 }
