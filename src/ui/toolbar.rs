@@ -1,5 +1,5 @@
+use super::Ui;
 use super::buttons::{button, hover, pressed};
-use super::{Preview, Ui};
 use nsh_base::popover;
 use nsh_core::{element::ImageSrc, prelude::*};
 
@@ -31,7 +31,70 @@ fn arrow() -> impl IntoElement {
         .child(icon("M6 15l6-6 6 6", false))
 }
 
-fn settings(ui: Ui) -> impl IntoElement {
+fn resolution(height: u32) -> String {
+    if height == 2160 {
+        "4K".into()
+    } else {
+        format!("{height}p")
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Column {
+    Resolution,
+    Frame,
+}
+
+fn column(ui: Ui, host: ElementRef, column: Column) -> impl IntoElement {
+    let p = super::palette();
+    let (heading, values) = match column {
+        Column::Resolution => ("Resolution", [2160, 1080, 720]),
+        Column::Frame => ("Frame", [30, 25, 24]),
+    };
+    let mut list = view().w(px(96.)).items_center().gap(px(4.)).child(
+        text(super::tr(heading))
+            .text_size(px(11.))
+            .text_color(rgb(p.subtle)),
+    );
+    for value in values {
+        let label = match column {
+            Column::Resolution => resolution(value),
+            Column::Frame => value.to_string(),
+        };
+        let choice = move |(height, fps)| match column {
+            Column::Resolution => (value, fps),
+            Column::Frame => (height, value),
+        };
+        let selected = move || {
+            ui.read(|s| {
+                let current = s.preview_format();
+                current == choice(current)
+            })
+        };
+        list = list.child(
+            button(64.)
+                .w(px(64.))
+                .h(px(32.))
+                .items_center()
+                .justify_center()
+                .disabled(move || !ui.read(super::Open360::can_change_format))
+                .bg(move || rgb(if selected() { p.tinted } else { p.selected }))
+                .on_press(move || {
+                    if ui.update(|s| s.select_format(choice(s.preview_format()))) {
+                        super::view::toggle(ui, host);
+                    }
+                })
+                .child(
+                    text(label)
+                        .text_size(px(13.))
+                        .text_color(move || rgb(if selected() { p.accent } else { p.muted })),
+                ),
+        );
+    }
+    list
+}
+
+fn settings(ui: Ui, host: ElementRef) -> impl IntoElement {
     let on = move || ui.read(|s| s.mirrored());
     popover()
         .placement(Placement::Top)
@@ -43,54 +106,98 @@ fn settings(ui: Ui) -> impl IntoElement {
                 .transition()
                 .duration(90.)
                 .hover(hover)
-                .active(pressed(36.))
+                .active(pressed(92.))
+                .flex_row()
+                .items_center()
+                .child(
+                    view().w(px(65.)).items_center().justify_center().child(
+                        text(move || {
+                            ui.read(|s| {
+                                let (height, fps) = s.preview_format();
+                                format!("{}{fps}", resolution(height))
+                            })
+                        })
+                        .text_size(px(12.))
+                        .text_color(rgb(super::palette().muted)),
+                    ),
+                )
+                .child(divider())
                 .child(arrow()),
         )
         .child(
-            button(160.)
-                .w(px(160.))
-                .h(px(52.))
-                .px(px(16.))
-                .flex_row()
+            view()
+                .w(px(194.))
+                .pt(px(16.))
                 .items_center()
-                .justify_between()
                 .rounded(px(12.))
-                .bg(rgb(crate::ui::palette().selected))
-                .on_press(move || ui.update(|s| s.flip()))
+                .bg(rgb(super::palette().selected))
                 .child(
-                    text(crate::ui::tr("Horizontal Flip"))
-                        .text_size(px(13.))
-                        .text_color(rgb(crate::ui::palette().text)),
+                    view()
+                        .flex_row()
+                        .child(column(ui, host, Column::Resolution))
+                        .child(
+                            view()
+                                .w(px(1.))
+                                .h(px(120.))
+                                .bg(rgb(super::palette().border)),
+                        )
+                        .child(column(ui, host, Column::Frame)),
                 )
                 .child(
                     view()
-                        .w(px(32.))
-                        .h(px(18.))
+                        .mt(px(10.))
+                        .w(px(162.))
+                        .h(px(1.))
+                        .bg(rgb(super::palette().border)),
+                )
+                .child(flip_button(ui, on)),
+        )
+}
+
+fn flip_button(ui: Ui, on: impl Fn() -> bool + Copy + 'static) -> impl IntoElement {
+    button(194.)
+        .w(px(194.))
+        .h(px(44.))
+        .px(px(16.))
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .rounded(px(12.))
+        .bg(rgb(crate::ui::palette().selected))
+        .on_press(move || ui.update(|s| s.flip()))
+        .child(
+            text(crate::ui::tr("Horizontal Flip"))
+                .text_size(px(13.))
+                .text_color(rgb(crate::ui::palette().text)),
+        )
+        .child(
+            view()
+                .w(px(32.))
+                .h(px(18.))
+                .rounded_full()
+                .bg_linear_to_r()
+                .gradient_from(move || {
+                    rgb(if on() {
+                        crate::ui::palette().accent_start
+                    } else {
+                        crate::ui::palette().border
+                    })
+                })
+                .gradient_to(move || {
+                    rgb(if on() {
+                        crate::ui::palette().accent_end
+                    } else {
+                        crate::ui::palette().border
+                    })
+                })
+                .child(
+                    view()
+                        .absolute()
+                        .top(px(2.))
+                        .left(move || px(if on() { 16. } else { 2. }))
+                        .size(px(14.))
                         .rounded_full()
-                        .bg_linear_to_r()
-                        .gradient_from(move || {
-                            rgb(if on() {
-                                crate::ui::palette().accent_start
-                            } else {
-                                crate::ui::palette().border
-                            })
-                        })
-                        .gradient_to(move || {
-                            rgb(if on() {
-                                crate::ui::palette().accent_end
-                            } else {
-                                crate::ui::palette().border
-                            })
-                        })
-                        .child(
-                            view()
-                                .absolute()
-                                .top(px(2.))
-                                .left(move || px(if on() { 16. } else { 2. }))
-                                .size(px(14.))
-                                .rounded_full()
-                                .bg(rgb(crate::ui::palette().text)),
-                        ),
+                        .bg(rgb(crate::ui::palette().text)),
                 ),
         )
 }
@@ -203,7 +310,8 @@ pub fn camera_buttons(ui: Ui, host: ElementRef) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .child(
-                    button(102.)
+                    button(36.)
+                        .w(px(36.))
                         .h_full()
                         .flex_row()
                         .items_center()
@@ -217,25 +325,9 @@ pub fn camera_buttons(ui: Ui, host: ElementRef) -> impl IntoElement {
                             })
                         })
                         .on_press(move || super::view::toggle(ui, host))
-                        .child(camera)
-                        .child(divider())
-                        .child(
-                            view().w(px(65.)).items_center().child(
-                                text(move || {
-                                    ui.read(|s| match s.preview() {
-                                        Preview::Opening => crate::ui::tr("Opening…"),
-                                        Preview::Live(Some((_, height))) => format!("{height}p"),
-                                        Preview::Closed | Preview::Live(None) => {
-                                            crate::ui::tr("Preview")
-                                        }
-                                    })
-                                })
-                                .text_color(rgb(crate::ui::palette().muted))
-                                .text_size(px(12.)),
-                            ),
-                        ),
+                        .child(camera),
                 )
                 .child(divider())
-                .child(settings(ui)),
+                .child(settings(ui, host)),
         )
 }

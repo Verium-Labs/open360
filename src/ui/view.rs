@@ -26,7 +26,14 @@ pub(crate) fn toggle(ui: Ui, host: ElementRef) {
         ui.owner.run(|| {
             spawn(async move {
                 let result = match host.node() {
-                    Some(node) => camera::preview_target(node, ui.read(|s| s.device_id())).await,
+                    Some(node) => {
+                        camera::preview_target(
+                            node,
+                            ui.read(|s| s.device_id()),
+                            ui.read(|s| s.preview_format()),
+                        )
+                        .await
+                    }
                     None => Err(1),
                 };
                 ui.update(|s| s.preview_result(result));
@@ -90,8 +97,12 @@ fn preview(ui: Ui, host: ElementRef) -> impl IntoElement {
                 && let Some(node) = host.node()
             {
                 spawn(async move {
-                    if let Ok(target) =
-                        camera::preview_target(node, ui.read(|s| s.device_id())).await
+                    if let Ok(target) = camera::preview_target(
+                        node,
+                        ui.read(|s| s.device_id()),
+                        ui.read(|s| s.preview_format()),
+                    )
+                    .await
                     {
                         ui.read(|s| s.resize_preview(target));
                     }

@@ -44,7 +44,13 @@ unsafe extern "C" {
     fn recording_pause(h: *mut c_void, paused: i32);
     fn recording_stop(h: *mut c_void) -> i32;
     #[cfg(target_os = "macos")]
-    fn preview_start(view: *mut c_void, token: *mut *mut c_void, port: u32) -> i32;
+    fn preview_start(
+        view: *mut c_void,
+        token: *mut *mut c_void,
+        port: u32,
+        height: u32,
+        fps: u32,
+    ) -> i32;
     #[cfg(target_os = "macos")]
     fn preview_wait(token: *mut c_void) -> i32;
     fn preview_size(h: *mut c_void, width: *mut i32, height: *mut i32);
@@ -53,7 +59,7 @@ unsafe extern "C" {
     fn preview_mirror(h: *mut c_void, enabled: i32) -> i32;
     fn preview_stop(h: *mut c_void);
     #[cfg(windows)]
-    fn preview_start(h: *mut c_void, w: *mut c_void) -> i32;
+    fn preview_start(h: *mut c_void, w: *mut c_void, height: u32, fps: u32) -> i32;
     #[cfg(windows)]
     fn preview_rect(h: *mut c_void, x: i32, y: i32, w: i32, height: i32);
     fn camera_ids(ids: *mut u32, capacity: i32);
@@ -79,13 +85,18 @@ impl Drop for PreviewTarget {
 
 #[cfg(windows)]
 pub struct PreviewTarget {
+    format: (u32, u32),
     owner: usize,
     rect: [i32; 4],
 }
 
 /// Call after the preview element is mounted. On macOS this also creates
 /// the video session. Dropping an unclaimed result releases it.
-pub async fn preview_target(node: nsh_core::NodeId, _port: u32) -> Result<PreviewTarget, i32> {
+pub async fn preview_target(
+    node: nsh_core::NodeId,
+    _port: u32,
+    format: (u32, u32),
+) -> Result<PreviewTarget, i32> {
     let target = nsh_core::element::run_on_main_thread(move || {
         #[cfg(target_os = "macos")]
         {
@@ -94,7 +105,13 @@ pub async fn preview_target(node: nsh_core::NodeId, _port: u32) -> Result<Previe
             let view = nsh_platform_macos::native_view(mtm, node).ok_or(1)?;
             let mut token = std::ptr::null_mut();
             let status = unsafe {
-                preview_start(Retained::as_ptr(&view).cast_mut().cast(), &mut token, _port)
+                preview_start(
+                    Retained::as_ptr(&view).cast_mut().cast(),
+                    &mut token,
+                    _port,
+                    format.0,
+                    format.1,
+                )
             };
             if status != 0 {
                 return Err(status);
@@ -107,6 +124,7 @@ pub async fn preview_target(node: nsh_core::NodeId, _port: u32) -> Result<Previe
             let px = |value: nsh_core::Points| (value.0 * frame.scale_factor).round() as i32;
             let b = frame.bounds;
             Ok::<_, i32>(PreviewTarget {
+                format,
                 owner: frame.window.0 as usize,
                 rect: [
                     px(b.origin.x),
@@ -255,7 +273,14 @@ impl Camera {
     #[cfg(windows)]
     pub fn preview(&self, target: PreviewTarget) -> i32 {
         // Keep DirectShow calls on the engine thread that opened the COM camera.
-        let status = unsafe { preview_start(self.handle.as_ptr(), target.owner as *mut c_void) };
+        let status = unsafe {
+            preview_start(
+                self.handle.as_ptr(),
+                target.owner as *mut c_void,
+                target.format.0,
+                target.format.1,
+            )
+        };
         if status == 0 {
             self.rect(target);
         }
