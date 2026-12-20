@@ -3,7 +3,7 @@ fn main() {
     let file = match target.as_str() {
         "macos" => "mac.m",
         "windows" => "win.cpp",
-        other => panic!("open360 supports macOS and Windows. Unsupported target {other}"),
+        other => panic!("Open360 Link supports macOS and Windows. Unsupported target {other}"),
     };
     let mac = target == "macos";
     println!("cargo:rerun-if-changed={file}");

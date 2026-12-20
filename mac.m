@@ -168,7 +168,7 @@ int preview_start(void *view, void **token) {
           host.window && !host.hiddenOrHasHiddenAncestor && !NSIsEmptyRect(host.visibleRect) &&
           layer.superlayer && !CGRectIsEmpty(layer.bounds);
       if (getenv("OPEN360_PREVIEW_DEBUG"))
-        NSLog(@"open360 preview running=%d active=%d attached=%d visible=%@ layer=%@",
+        NSLog(@"Open360 Link preview running=%d active=%d attached=%d visible=%@ layer=%@",
               next.isRunning, layer.connection.isActive, layer.superlayer != nil,
               NSStringFromRect(host.visibleRect), NSStringFromRect(layer.bounds));
       dispatch_semaphore_signal(preview.started);
