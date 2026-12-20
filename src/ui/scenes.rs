@@ -102,17 +102,17 @@ fn edit(ui: Ui) -> impl IntoElement {
 fn tile(ui: Ui, i: usize) -> impl IntoElement {
     let selected = move || ui.read(|s| s.selected() == Some(i));
     let thumb = move || ui.thumbnail(i);
-    let thumbnail = view()
-        .size(px(49.))
-        .bg(rgb(crate::ui::palette().tinted))
+    const SIZE: f32 = 49.;
+    let colors = crate::ui::palette();
+    let thumbnail = super::buttons::tile_artwork(SIZE, SIZE, colors.tinted)
         .rounded(px(10.))
         .overflow_hidden()
-        .border_1()
+        .border_2()
         .border_color(move || {
             rgb(if selected() {
-                crate::ui::palette().accent
+                colors.accent
             } else {
-                crate::ui::palette().tinted
+                colors.tinted
             })
         })
         .items_center()
@@ -123,24 +123,35 @@ fn tile(ui: Ui, i: usize) -> impl IntoElement {
                 text((i + 1).to_string())
                     .text_size(px(23.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(move || {
-                        rgb(if selected() {
-                            crate::ui::palette().accent
-                        } else {
-                            crate::ui::palette().muted
-                        })
-                    })
+                    .text_color(rgb(colors.muted))
             },
         ))
         .child(when(
             move || thumb().is_some(),
             move || {
-                image(move || thumb().unwrap_or_else(|| "".into()))
+                view()
                     .size_full()
-                    .rounded(px(9.))
+                    .child(
+                        image(move || thumb().unwrap_or_else(|| "".into()))
+                            .size_full()
+                            .rounded(px(8.)),
+                    )
+                    .child(
+                        view()
+                            .absolute()
+                            .size_full()
+                            .rounded(px(8.))
+                            .pointer_events(PointerEvents::None)
+                            .transition()
+                            .duration(90.)
+                            .bg(rgba(0x00000000))
+                            .group_hover(|s| s.bg(rgba(0xffffff0d)))
+                            .group_active(|s| s.bg(rgba(0x0000000d))),
+                    )
             },
         ));
-    button(68.)
+    nsh_base::button()
+        .group()
         .w(px(57.))
         .flex_none()
         .gap(px(4.))

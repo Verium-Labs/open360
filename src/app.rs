@@ -61,13 +61,6 @@ impl Open360 {
     pub(crate) fn has_camera(&self) -> bool {
         self.cam.is_some()
     }
-    pub(crate) fn reconnect(&mut self) {
-        if self.connected() {
-            self.refresh()
-        } else {
-            self.connect()
-        }
-    }
 
     pub(crate) fn new(demo: bool) -> Self {
         let presets = if demo {

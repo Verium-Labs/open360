@@ -34,16 +34,14 @@ pub fn show(ui: Ui) {
 }
 
 pub fn launcher(ui: Ui) -> impl IntoElement {
-    view().absolute().right(px(36.)).child(
-        button(32.)
-            .size(px(32.))
-            .items_center()
-            .justify_center()
-            .accessibility_label(tr("Settings"))
-            .tooltip(super::buttons::hint("Settings"))
-            .on_press(move || show(ui))
-            .child(icon(GEAR, 18.)),
-    )
+    button(32.)
+        .size(px(32.))
+        .items_center()
+        .justify_center()
+        .accessibility_label(tr("Settings"))
+        .tooltip(super::buttons::hint("Settings"))
+        .on_press(move || show(ui))
+        .child(icon(GEAR, 18.))
 }
 
 pub fn window(ui: Ui) -> impl IntoElement {

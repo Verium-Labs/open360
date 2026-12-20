@@ -351,32 +351,35 @@ fn row(
                 )
                 .child(
                     view().w(px(130.)).items_center().child(
-                        button(32.)
-                            .size(px(32.))
-                            .items_center()
-                            .justify_center()
-                            .accessibility_label(format!("{} · {}", name(), tr("Global Shortcuts")))
-                            .on_press(move || {
-                                r.message.set(None);
-                                r.save(|b| b.keys[i].global = !b.keys[i].global)
-                            })
-                            .child(
-                                view()
-                                    .size(px(15.))
-                                    .rounded(px(3.))
-                                    .border_1()
-                                    .border_color(move || {
-                                        rgb(if global() { p.accent } else { p.border })
-                                    })
-                                    .bg(move || rgb(if global() { p.accent } else { p.selected }))
-                                    .items_center()
-                                    .justify_center()
-                                    .child(
-                                        text(move || if global() { "✓" } else { "" })
-                                            .text_size(px(12.))
-                                            .text_color(rgb(p.background)),
-                                    ),
-                            ),
+                        super::buttons::checkable(
+                            AccessibilityRole::Checkbox,
+                            format!("{} · {}", name(), tr("Global Shortcuts")),
+                            global,
+                        )
+                        .size(px(32.))
+                        .items_center()
+                        .justify_center()
+                        .on_press(move |_: &()| {
+                            r.message.set(None);
+                            r.save(|b| b.keys[i].global = !b.keys[i].global)
+                        })
+                        .child(
+                            view()
+                                .size(px(15.))
+                                .rounded(px(3.))
+                                .border_1()
+                                .border_color(move || {
+                                    rgb(if global() { p.accent } else { p.border })
+                                })
+                                .bg(move || rgb(if global() { p.accent } else { p.selected }))
+                                .items_center()
+                                .justify_center()
+                                .child(
+                                    text(move || if global() { "✓" } else { "" })
+                                        .text_size(px(12.))
+                                        .text_color(rgb(p.background)),
+                                ),
+                        ),
                     ),
                 ),
         )

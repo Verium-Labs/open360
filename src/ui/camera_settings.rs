@@ -1,6 +1,6 @@
 use super::{
     Ui,
-    buttons::{button, hint},
+    buttons::{button, checkable, hint},
     palette, tr,
 };
 use crate::camera::tracking::{Change, FINE_LIMIT, Feature, Tracking};
@@ -62,14 +62,13 @@ impl Pane {
         view()
             .gap(px(5.))
             .child(
-                button(420.)
+                checkable(AccessibilityRole::Checkbox, tr(name), checked)
                     .min_h(px(21.))
                     .flex_row()
                     .items_center()
                     .gap(px(8.))
                     .disabled(disabled)
-                    .accessibility_label(tr(name))
-                    .on_press(move || self.send(Change::Enable(feature, !checked())))
+                    .on_press(move |_: &()| self.send(Change::Enable(feature, !checked())))
                     .child(
                         view()
                             .size(px(15.))

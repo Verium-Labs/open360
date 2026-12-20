@@ -33,12 +33,10 @@ fn action(label: &'static str, path: &str, size: f32) -> nsh_base::ButtonElement
 
 pub fn launcher(compact: Signal<bool>) -> impl IntoElement {
     let main = desktop::current_window();
-    view().absolute().right(px(0.)).child(
-        action("Toolbar mode", "M3 5h18v14H3zM6 14h12v2H6z", 32.).on_press(move || {
-            compact.set(true);
-            main.hide();
-        }),
-    )
+    action("Toolbar mode", "M3 5h18v14H3zM6 14h12v2H6z", 32.).on_press(move || {
+        compact.set(true);
+        main.hide();
+    })
 }
 
 pub fn window(ui: Ui, compact: Signal<bool>) -> impl IntoElement {

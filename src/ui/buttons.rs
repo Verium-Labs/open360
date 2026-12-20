@@ -6,11 +6,34 @@ pub fn hover(style: StyleRefinement) -> StyleRefinement {
 }
 
 // Scale around the center without changing layout or distorting the contents.
+pub fn press_scale(span: f32) -> f32 {
+    1. - 4. / span.max(20.)
+}
+
+// Apply feedback only to the artwork. Filtering the whole tile can shift its pixels.
+pub fn tile_artwork(width: f32, height: f32, background: u32) -> View {
+    let fill = |factor: f32| {
+        let mut color = rgb(background);
+        color.r = (color.r * factor).min(1.);
+        color.g = (color.g * factor).min(1.);
+        color.b = (color.b * factor).min(1.);
+        color
+    };
+    view()
+        .w(px(width))
+        .h(px(height))
+        .transition()
+        .duration(90.)
+        .bg(fill(1.))
+        .group_hover(|s| s.bg(fill(1.05)))
+        .group_active(|s| s.bg(fill(0.95)).scale(press_scale(width)))
+}
+
 pub fn pressed(span: f32) -> impl FnOnce(StyleRefinement) -> StyleRefinement {
     move |style| {
         style
             .bg(rgb(crate::ui::palette().pressed))
-            .scale(1. - 4. / span.max(20.))
+            .scale(press_scale(span))
     }
 }
 
@@ -39,5 +62,55 @@ pub fn hint(label: &'static str) -> nsh_base::TooltipElement {
             text(crate::ui::tr(label))
                 .text_size(px(12.))
                 .text_color(rgb(crate::ui::palette().text)),
+        )
+}
+
+pub fn checkable(
+    role: AccessibilityRole,
+    label: String,
+    checked: impl Fn() -> bool + 'static,
+) -> View {
+    view()
+        .focusable(true)
+        .role(role)
+        .label(label)
+        .accessibility_state(move || nsh_core::AccessibilityState {
+            checked: Some(if checked() {
+                nsh_core::Checked::True
+            } else {
+                nsh_core::Checked::False
+            }),
+            ..Default::default()
+        })
+}
+
+pub fn switch(on: impl Fn() -> bool + Copy + 'static) -> impl IntoElement {
+    view()
+        .w(px(32.))
+        .h(px(18.))
+        .rounded_full()
+        .bg_linear_to_r()
+        .gradient_from(move || {
+            rgb(if on() {
+                crate::ui::palette().accent_start
+            } else {
+                crate::ui::palette().border
+            })
+        })
+        .gradient_to(move || {
+            rgb(if on() {
+                crate::ui::palette().accent_end
+            } else {
+                crate::ui::palette().border
+            })
+        })
+        .child(
+            view()
+                .absolute()
+                .top(px(2.))
+                .left(move || px(if on() { 16. } else { 2. }))
+                .size(px(14.))
+                .rounded_full()
+                .bg(rgb(crate::ui::palette().text)),
         )
 }
