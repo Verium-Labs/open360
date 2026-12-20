@@ -172,7 +172,7 @@ pub fn scenes(ui: Ui) -> impl IntoElement {
                 .items_center()
                 .justify_center()
                 .accessibility_label("Scene preset help")
-                .tooltip(text(help))
+                .tooltip(super::buttons::hint(help))
                 .on_press(move || ui.update(|s| s.status = help.into()))
                 .child(text("?").text_size(px(9.)).text_color(rgb(0xb9c0c6))),
         )
@@ -183,7 +183,7 @@ pub fn scenes(ui: Ui) -> impl IntoElement {
                 .items_center()
                 .justify_center()
                 .accessibility_label("Add scene")
-                .tooltip(text("Add scene"))
+                .tooltip(super::buttons::hint("Add scene"))
                 .on_press(move || ui.update(Open360::start_new))
                 .child(view().w(px(13.)).h(px(1.)).bg(rgb(MUTED)))
                 .child(view().absolute().h(px(13.)).w(px(1.)).bg(rgb(MUTED)))

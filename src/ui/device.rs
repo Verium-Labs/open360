@@ -83,7 +83,7 @@ pub fn device(ui: Ui) -> impl IntoElement {
                 .items_center()
                 .justify_center()
                 .accessibility_label("Refresh")
-                .tooltip(text("Refresh"))
+                .tooltip(super::buttons::hint("Refresh"))
                 .on_press(move || ui.update(|s| s.reconnect()))
                 .child(svg(ImageSrc::svg_markup(REFRESH)).size(px(16.))),
         )

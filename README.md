@@ -10,9 +10,11 @@ On macOS, open360 shows a monochrome menu bar icon and appears in the Dock while
 
 On Mac, open360 reads controls when opened. On Windows closing the window exits the app. Click Preview on Windows to connect through DirectShow and start video. If a control is unavailable, the driver may not expose it. Use the refresh icon next to the device to read settings. Relaunch after unplugging the camera.
 
-Click Preview or its camera icon at the bottom left to start video. The adjacent arrow opens Horizontal Flip. This mirrors the local preview where supported. The live label shows the stream height. On first use, allow macOS camera access if desired and click Preview again. Click the camera button again or quit to stop video. Minimizing the window may keep video active. open360 has no microphone input, recording, tracking, transcription, or network feature. Camera firmware can retain settings across applications. A camera already in use for a call may respond to framing controls without a separate preview.
+Click Preview or its camera icon at the bottom left to start video. The adjacent arrow opens Horizontal Flip. This mirrors the local preview where supported. The live label shows the stream height. On first use, allow macOS camera access if desired and click Preview again. Click the camera button again or quit to stop video. Minimizing the window may keep video active. open360 has no microphone input, recording, local AI processing, transcription, or network feature. Camera firmware can retain settings across applications. A camera already in use for a call may respond to framing controls without a separate preview.
 
-The dimmed microphone, mode and capture icons are inactive. Smaller windows hide the capture tools first and keep all four modes visible.
+Hover over the four center buttons for their names. Click AI Tracking, Whiteboard, Overhead or DeskView to switch modes on the camera. Click the active mode again to return to normal. The green ring shows the mode reported by the camera. Start a stream and refresh if the camera does not confirm a change. The gimbal may move.
+
+Click the chevron below AI Tracking or right-click its icon to choose Head, Half Body or Whole Body framing. Enable Smart Composition in Insta360 Link Controller. The switch in the demo only simulates the expanded and collapsed states. The dimmed microphone and capture icons are inactive. Smaller windows hide the capture tools and keep the microphone and preview controls on the left, with the modes centered in the remaining space.
 
 ## Controls
 

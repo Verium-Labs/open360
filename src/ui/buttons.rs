@@ -18,3 +18,18 @@ pub fn button(span: f32) -> ButtonElement {
         .hover(hover)
         .active(pressed(span))
 }
+
+// Native Shell paints element hints itself. Keep their contrast independent
+// of the trigger's text color and of the video behind the popup.
+pub fn hint(label: &'static str) -> nsh_base::TooltipElement {
+    nsh_base::tooltip()
+        .offset(px(6.))
+        .max_w(px(260.))
+        .px(px(9.))
+        .py(px(5.))
+        .rounded(px(7.))
+        .bg(rgb(0x323639))
+        .border_1()
+        .border_color(rgb(0x51565a))
+        .child(text(label).text_size(px(12.)).text_color(rgb(0xf5f6f7)))
+}

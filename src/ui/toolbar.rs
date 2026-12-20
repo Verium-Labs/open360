@@ -76,6 +76,8 @@ fn settings(ui: Ui) -> impl IntoElement {
         )
 }
 
+pub const WIDTH: f32 = 199.;
+
 pub fn camera_buttons(ui: Ui, host: ElementRef) -> impl IntoElement {
     let muted_mic = "M4 4l16 16M9 4a4 4 0 0 1 7 2v5M8 8v3a4 4 0 0 0 6 3M5 11a7 7 0 0 0 11 6M19 11l-.5 2M12 18v4m-3 0h6";
     let mic = view()
@@ -117,7 +119,7 @@ pub fn camera_buttons(ui: Ui, host: ElementRef) -> impl IntoElement {
             },
         ));
     view()
-        .w(px(199.))
+        .w(px(WIDTH))
         .h(px(36.))
         .flex_row()
         .gap(px(8.))

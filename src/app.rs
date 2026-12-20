@@ -1,6 +1,7 @@
 //! Window-independent controller. The UI schedules the requested readbacks.
 mod controls;
 mod gimbal;
+mod modes;
 mod preview;
 mod readback;
 mod scenes;
@@ -21,6 +22,9 @@ pub(crate) struct Open360 {
     renaming: bool,
     presets_revision: u64,
     cam: Option<Camera>,
+    pub(crate) mode: Option<crate::camera::Mode>,
+    pub(crate) framing: Option<u8>,
+    switching: Option<crate::camera::Mode>,
     v: Values,
     base: Values,
     ok: Availability,
@@ -79,6 +83,9 @@ impl Open360 {
             renaming: false,
             presets_revision: 0,
             cam: None,
+            mode: demo.then_some(crate::camera::Mode::Normal),
+            framing: demo.then_some(1),
+            switching: None,
             v: DEFAULT,
             base: DEFAULT,
             ok: [demo; COUNT],
@@ -119,6 +126,7 @@ impl Open360 {
         self.selected = None;
         self.stop_input();
         self.cancel();
+        self.read_modes();
         if let Some(c) = &self.cam {
             (self.v, self.ok) = c.read();
             self.base = self.v;
