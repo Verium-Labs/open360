@@ -31,12 +31,24 @@ fn main() {
             println!("cargo:rustc-link-lib=framework={lib}");
         }
     } else {
+        println!("cargo:rerun-if-changed=recording.h");
         println!("cargo:rerun-if-changed=packaging/open360.rc");
         println!("cargo:rerun-if-changed=assets/Open360.ico");
         embed_resource::compile("packaging/open360.rc", embed_resource::NONE)
             .manifest_required()
             .expect("Windows application icon");
-        for lib in ["ole32", "oleaut32", "strmiids", "uuid", "ksuser", "user32"] {
+        for lib in [
+            "ole32",
+            "oleaut32",
+            "strmiids",
+            "uuid",
+            "ksuser",
+            "user32",
+            "winmm",
+            "mfplat",
+            "mfreadwrite",
+            "mfuuid",
+        ] {
             println!("cargo:rustc-link-lib={lib}");
         }
     }

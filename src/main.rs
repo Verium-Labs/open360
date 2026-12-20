@@ -4,6 +4,8 @@ mod app;
 mod camera;
 #[cfg(test)]
 mod hardware_tests;
+mod i18n;
+mod preferences;
 mod presets;
 mod settings;
 mod ui;

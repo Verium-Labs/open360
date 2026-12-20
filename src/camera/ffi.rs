@@ -1,9 +1,50 @@
 //! Owns the native camera and preview handles. Raw pointers stay in this module.
-use std::{ffi::c_void, ptr::NonNull};
+use super::clock::RecordingClock;
+use std::{
+    ffi::{CStr, CString, c_char, c_void},
+    ptr::NonNull,
+    time::Instant,
+};
+
+#[derive(Debug)]
+pub(crate) enum MicError {
+    PermissionRequested,
+    Unavailable,
+}
+
+type EmitMic = unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char);
+type Inputs = Vec<(String, String)>;
+
+pub(crate) fn microphones() -> Inputs {
+    unsafe extern "C" fn collect(context: *mut c_void, id: *const c_char, name: *const c_char) {
+        // Both platforms lend UTF-8 strings only for the duration of this callback.
+        if id.is_null() || name.is_null() {
+            return;
+        }
+        unsafe {
+            let inputs = &mut *context.cast::<Inputs>();
+            inputs.push((
+                CStr::from_ptr(id).to_string_lossy().into_owned(),
+                CStr::from_ptr(name).to_string_lossy().into_owned(),
+            ));
+        }
+    }
+    let mut inputs = Inputs::new();
+    // Synchronous enumeration never retains the pointer or opens an input.
+    unsafe { list_microphones((&raw mut inputs).cast(), collect) };
+    inputs
+}
+
 unsafe extern "C" {
-    fn thumbnail(h: *mut c_void, dest: *mut u8, cap: i32) -> i32;
+    fn thumbnail(h: *mut c_void, dest: *mut u8, cap: i32, full: i32) -> i32;
+    fn recording_start(h: *mut c_void, path: *const std::ffi::c_char) -> i32;
+    #[link_name = "microphones"]
+    fn list_microphones(context: *mut c_void, emit: EmitMic);
+    fn recording_mic(h: *mut c_void, id: *const c_char) -> i32;
+    fn recording_pause(h: *mut c_void, paused: i32);
+    fn recording_stop(h: *mut c_void) -> i32;
     #[cfg(target_os = "macos")]
-    fn preview_start(view: *mut c_void, token: *mut *mut c_void) -> i32;
+    fn preview_start(view: *mut c_void, token: *mut *mut c_void, port: u32) -> i32;
     #[cfg(target_os = "macos")]
     fn preview_wait(token: *mut c_void) -> i32;
     fn preview_size(h: *mut c_void, width: *mut i32, height: *mut i32);
@@ -15,7 +56,8 @@ unsafe extern "C" {
     fn preview_start(h: *mut c_void, w: *mut c_void) -> i32;
     #[cfg(windows)]
     fn preview_rect(h: *mut c_void, x: i32, y: i32, w: i32, height: i32);
-    fn camera_open() -> *mut c_void;
+    fn camera_ids(ids: *mut u32, capacity: i32);
+    fn camera_open(wanted: u32, actual: *mut u32) -> *mut c_void;
     fn transfer(h: *mut c_void, write: i32, unit: i32, sel: i32, data: *mut u8, len: i32) -> i32;
     fn camera_close(h: *mut c_void);
 }
@@ -43,7 +85,7 @@ pub struct PreviewTarget {
 
 /// Call after the preview element is mounted. On macOS this also creates
 /// the video session. Dropping an unclaimed result releases it.
-pub async fn preview_target(node: nsh_core::NodeId) -> Result<PreviewTarget, i32> {
+pub async fn preview_target(node: nsh_core::NodeId, _port: u32) -> Result<PreviewTarget, i32> {
     let target = nsh_core::element::run_on_main_thread(move || {
         #[cfg(target_os = "macos")]
         {
@@ -51,8 +93,9 @@ pub async fn preview_target(node: nsh_core::NodeId) -> Result<PreviewTarget, i32
             let mtm = MainThreadMarker::new().ok_or(1)?;
             let view = nsh_platform_macos::native_view(mtm, node).ok_or(1)?;
             let mut token = std::ptr::null_mut();
-            let status =
-                unsafe { preview_start(Retained::as_ptr(&view).cast_mut().cast(), &mut token) };
+            let status = unsafe {
+                preview_start(Retained::as_ptr(&view).cast_mut().cast(), &mut token, _port)
+            };
             if status != 0 {
                 return Err(status);
             }
@@ -91,6 +134,8 @@ pub async fn preview_target(node: nsh_core::NodeId) -> Result<PreviewTarget, i32
 }
 
 pub struct Camera {
+    pub(crate) id: u32,
+    recording: std::cell::Cell<Option<RecordingClock>>,
     handle: NonNull<c_void>,
     #[cfg(target_os = "macos")]
     preview: std::cell::RefCell<Option<PreviewTarget>>,
@@ -128,10 +173,74 @@ impl Camera {
         self.preview_handle()
             .is_some_and(|source| unsafe { preview_mirror(source, enabled as i32) != 0 })
     }
+    pub fn recording(&self) -> bool {
+        self.recording.get().is_some()
+    }
+    pub(crate) fn paused(&self) -> bool {
+        self.recording.get().is_some_and(RecordingClock::paused)
+    }
+    pub(crate) fn elapsed_seconds(&self) -> u64 {
+        self.recording
+            .get()
+            .map_or(0, |clock| clock.elapsed(Instant::now()).as_secs())
+    }
+    pub(crate) fn toggle_pause(&self) {
+        if let (Some(mut clock), Some(handle)) = (self.recording.get(), self.preview_handle()) {
+            unsafe { recording_pause(handle, (!clock.paused()).into()) };
+            clock.toggle(Instant::now());
+            self.recording.set(Some(clock));
+        }
+    }
+    pub(crate) fn set_mic(&self, id: Option<&str>) -> Result<(), MicError> {
+        let Some(handle) = self.preview_handle().filter(|_| self.recording()) else {
+            return Err(MicError::Unavailable);
+        };
+        // Null means muted, an empty string requests the system default.
+        let id = id
+            .map(CString::new)
+            .transpose()
+            .map_err(|_| MicError::Unavailable)?;
+        match unsafe { recording_mic(handle, id.as_ref().map_or(std::ptr::null(), |s| s.as_ptr())) }
+        {
+            1 => Ok(()),
+            2 => Err(MicError::PermissionRequested),
+            _ => Err(MicError::Unavailable),
+        }
+    }
+    pub fn start_recording(&self, path: &std::path::Path) -> bool {
+        let Some(source) = self.preview_handle() else {
+            return false;
+        };
+        let Some(path) = path.to_str().and_then(|s| std::ffi::CString::new(s).ok()) else {
+            return false;
+        };
+        if self.recording() || unsafe { recording_start(source, path.as_ptr()) } == 0 {
+            return false;
+        }
+        self.recording
+            .set(Some(RecordingClock::start(Instant::now())));
+        true
+    }
+    pub fn stop_recording(&self) -> bool {
+        self.recording.take().is_some()
+            && self
+                .preview_handle()
+                .is_some_and(|source| unsafe { recording_stop(source) != 0 })
+    }
     pub fn snapshot(&self) -> Option<Vec<u8>> {
+        self.frame(false)
+    }
+    pub fn frame(&self, full: bool) -> Option<Vec<u8>> {
         let source = self.preview_handle()?;
-        let mut b = vec![0u8; if cfg!(windows) { 36 << 20 } else { 256 << 10 }];
-        let n = unsafe { thumbnail(source, b.as_mut_ptr(), b.len() as i32) };
+        let mut b = vec![
+            0u8;
+            if full || cfg!(windows) {
+                36 << 20
+            } else {
+                256 << 10
+            }
+        ];
+        let n = unsafe { thumbnail(source, b.as_mut_ptr(), b.len() as i32, full.into()) };
         if n <= 0 {
             return None;
         }
@@ -153,6 +262,7 @@ impl Camera {
         status
     }
     pub fn stop(&self) {
+        self.stop_recording();
         #[cfg(target_os = "macos")]
         self.preview.take();
         #[cfg(windows)]
@@ -166,10 +276,22 @@ impl Camera {
         unsafe { preview_rect(self.handle.as_ptr(), x, y, w, h) }
     }
     pub fn open() -> Option<Self> {
+        Self::open_device(0)
+    }
+    pub fn devices() -> Vec<u32> {
+        let mut ids = [0; 16];
+        // SAFETY: both native probes fill at most capacity entries.
+        unsafe { camera_ids(ids.as_mut_ptr(), ids.len() as i32) }
+        ids.into_iter().filter(|id| *id != 0).collect()
+    }
+    pub fn open_device(wanted: u32) -> Option<Self> {
+        let mut id = 0;
         // A successful open transfers ownership to Camera until Drop.
-        let handle = NonNull::new(unsafe { camera_open() })?;
+        let handle = NonNull::new(unsafe { camera_open(wanted, &mut id) })?;
         Some(Self {
+            id,
             handle,
+            recording: Default::default(),
             #[cfg(target_os = "macos")]
             preview: Default::default(),
         })

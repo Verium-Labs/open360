@@ -12,7 +12,10 @@ static int number(io_service_t s, CFStringRef key) {
   return n;
 }
 typedef IOUSBInterfaceInterface **LinkHandle;
-LinkHandle camera_open(void) {
+// The USB location is also the high word of AVFoundation's USB uniqueID.
+// Match control and video to the same port when several Links are attached.
+static LinkHandle find_link(uint32_t wanted, uint32_t *actual,
+                            uint32_t *ids, int capacity) {
   io_iterator_t iter;
   if (IOServiceGetMatchingServices(0, IOServiceMatching("IOUSBHostInterface"),
                                    &iter))
@@ -23,6 +26,22 @@ LinkHandle camera_open(void) {
     if (number(s, CFSTR("idVendor")) == 0x2e1a &&
         number(s, CFSTR("idProduct")) == 0x4c01 &&
         number(s, CFSTR("bInterfaceNumber")) == 0) {
+      io_registry_entry_t parent;
+      int port = number(s, CFSTR("locationID"));
+      if (port == -1 && IORegistryEntryGetParentEntry(s, kIOServicePlane, &parent) == KERN_SUCCESS) {
+        port = number(parent, CFSTR("locationID"));
+        IOObjectRelease(parent);
+      }
+      uint32_t id = port == -1 ? 0 : (uint32_t)port;
+      if (ids || (wanted && wanted != id)) {
+        if (ids && capacity > 0 && id) {
+          *ids++ = id;
+          capacity--;
+        }
+        IOObjectRelease(s);
+        continue;
+      }
+      *actual = id;
       IOCFPlugInInterface **p = NULL;
       SInt32 score;
       if (!IOCreatePlugInInterfaceForService(s, kIOUSBInterfaceUserClientTypeID,
@@ -38,6 +57,12 @@ LinkHandle camera_open(void) {
   }
   IOObjectRelease(iter);
   return h;
+}
+LinkHandle camera_open(uint32_t wanted, uint32_t *actual) {
+  return find_link(wanted, actual, NULL, 0);
+}
+void camera_ids(uint32_t *ids, int capacity) {
+  find_link(0, NULL, ids, capacity);
 }
 int transfer(LinkHandle h, int write, int unit, int sel, void *buf, int len) {
   IOUSBDevRequest req = {
@@ -60,12 +85,16 @@ void controller_set_dock_visible(bool visible) {
 
 // Owned by one PreviewTarget. The engine can drop a pending preview before it
 // receives the result of the main-thread mount, including during window close.
+@class Open360Sample;
 @interface Open360Preview : NSObject
 @property(nonatomic, strong) AVCaptureSession *session;
 @property(nonatomic, strong) NSView *host;
 @property(nonatomic, strong) AVCaptureDevice *device;
 @property(nonatomic, strong) dispatch_semaphore_t started;
 @property(nonatomic) BOOL ready;
+@property(nonatomic, strong) Open360Sample *capture;
+@property(nonatomic, strong) AVCaptureSession *microphone;
+@property(nonatomic, strong) AVCaptureVideoDataOutput *output;
 @end
 @implementation Open360Preview
 @end
@@ -92,7 +121,7 @@ void preview_stop(void *token) {
   });
 }
 
-int preview_start(void *view, void **token) {
+int preview_start(void *view, void **token, uint32_t port) {
   NSView *parent = (__bridge NSView *)view;
   if (!parent.window.isVisible)
     return 1;
@@ -121,7 +150,8 @@ int preview_start(void *view, void **token) {
                              position:AVCaptureDevicePositionUnspecified];
   for (AVCaptureDevice *d in devices.devices) {
     if ([d.localizedName isEqualToString:@"Insta360 Link"] &&
-        [d.uniqueID.lowercaseString hasSuffix:@"2e1a4c01"]) {
+        [d.uniqueID.lowercaseString hasSuffix:@"2e1a4c01"] &&
+        (!port || (strtoull(d.uniqueID.UTF8String, NULL, 16) >> 32) == port)) {
       link = d;
       break;
     }
@@ -210,52 +240,338 @@ int preview_mirror(void *token, int enabled) {
   return 1;
 }
 
-// Request one video sample only while the user is assigning a preview thumbnail.
+// One video data output per preview, shared between stills and the encoder.
+// The delegate queue owns all access to the writer and sample timestamps.
 #import <CoreImage/CoreImage.h>
-@interface Open360Sample : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate>
+static const int audioRate = 48000;
+@interface Open360Sample : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate,
+                                      AVCaptureAudioDataOutputSampleBufferDelegate>
+@property(nonatomic,strong) dispatch_queue_t queue;
 @property(nonatomic,strong) dispatch_semaphore_t ready;
-@property(atomic,strong) NSData *png;
+@property(nonatomic,strong) NSData *png;
+@property(nonatomic) BOOL thumbnail;
+@property(nonatomic,strong) AVAssetWriter *writer;
+@property(nonatomic,strong) AVAssetWriterInput *input;
+@property(nonatomic,strong) AVAssetWriterInput *audio;
+@property(nonatomic,strong) AVCaptureAudioDataOutput *source;
+@property(nonatomic,strong) NSMutableData *pcm;
+@property(nonatomic) int64_t audioFrames;
+@property(nonatomic) CMTime origin, nextFrame;
+@property(nonatomic) BOOL paused, resume;
+@property(nonatomic) BOOL wroteFrame;
+@property(nonatomic) BOOL failed;
 @end
 @implementation Open360Sample
--(void)captureOutput:(AVCaptureOutput *)output didOutputSampleBuffer:(CMSampleBufferRef)sample fromConnection:(AVCaptureConnection *)connection {
- @autoreleasepool {
- if(self.png)return;
- CVPixelBufferRef buffer=CMSampleBufferGetImageBuffer(sample);
- if(!buffer)return;
- CIImage *frame=[CIImage imageWithCVPixelBuffer:buffer];
- CGRect b=frame.extent;
- CGFloat side=MIN(b.size.width,b.size.height);
- if(side<1)return;
- CGRect square=CGRectMake(CGRectGetMidX(b)-side/2,CGRectGetMidY(b)-side/2,side,side);
- CIImage *thumb=[[frame imageByCroppingToRect:square] imageByApplyingTransform:CGAffineTransformMakeScale(160/side,160/side)];
- CGColorSpaceRef space=CGColorSpaceCreateDeviceRGB();
- self.png=[[CIContext contextWithOptions:nil] PNGRepresentationOfImage:thumb format:kCIFormatRGBA8 colorSpace:space options:@{}];
- CGColorSpaceRelease(space);
- dispatch_semaphore_signal(self.ready);
- }
+// Keep AAC on the video timeline, padding muted intervals with silence.
+// The bounded queue decouples camera timing from microphone device changes.
+- (BOOL)writeAudioTo:(CMTime)end {
+  int64_t target = CMTimeConvertScale(end, audioRate, kCMTimeRoundingMethod_Default).value;
+  while (self.audioFrames < target && self.audio.readyForMoreMediaData) {
+    CMItemCount count = MIN(4096, target - self.audioFrames);
+    size_t bytes = count * sizeof(int16_t);
+    CMBlockBufferRef block = NULL;
+    if (CMBlockBufferCreateWithMemoryBlock(NULL, NULL, bytes, NULL, NULL, 0,
+          bytes, kCMBlockBufferAssureMemoryNowFlag, &block)) return NO;
+    size_t used = MIN(bytes, self.pcm.length);
+    OSStatus status = 0;
+    if (used) {
+      status = CMBlockBufferReplaceDataBytes(self.pcm.bytes, block, 0, used);
+      [self.pcm replaceBytesInRange:NSMakeRange(0, used) withBytes:NULL length:0];
+    }
+    if (!status && used < bytes)
+      status = CMBlockBufferFillDataBytes(0, block, used, bytes-used);
+    CMSampleBufferRef data = NULL;
+    if (!status)
+      status = CMAudioSampleBufferCreateReadyWithPacketDescriptions(NULL, block,
+          self.audio.sourceFormatHint, count, CMTimeMake(self.audioFrames, audioRate), NULL, &data);
+    CFRelease(block);
+    if (status) return NO;
+    BOOL ok = [self.audio appendSampleBuffer:data];
+    CFRelease(data);
+    if (!ok) return NO;
+    self.audioFrames += count;
+  }
+  return YES;
+}
+
+- (void)writeVideo:(CMSampleBufferRef)sample {
+  CMSampleTimingInfo timing;
+  if (CMSampleBufferGetSampleTimingInfo(sample, 0, &timing)) return;
+  if (!CMTIME_IS_NUMERIC(timing.duration) || timing.duration.value <= 0)
+    timing.duration = CMTimeMake(1, 30);
+  if (!self.wroteFrame || self.resume) {
+    if (!self.wroteFrame) {
+      self.nextFrame = kCMTimeZero;
+      [self.writer startSessionAtSourceTime:kCMTimeZero];
+    }
+    self.origin = CMTimeSubtract(timing.presentationTimeStamp, self.nextFrame);
+    self.resume = NO;
+  }
+  timing.presentationTimeStamp = CMTimeSubtract(timing.presentationTimeStamp, self.origin);
+  timing.decodeTimeStamp = kCMTimeInvalid;
+  CMSampleBufferRef frame = NULL;
+  if (CMSampleBufferCreateCopyWithNewTiming(NULL, sample, 1, &timing, &frame)) {
+    self.failed = YES;
+    return;
+  }
+  if ([self.input appendSampleBuffer:frame]) {
+    self.wroteFrame = YES;
+    self.nextFrame = CMTimeAdd(timing.presentationTimeStamp, timing.duration);
+    self.failed = ![self writeAudioTo:self.nextFrame];
+  } else {
+    self.failed = YES;
+  }
+  CFRelease(frame);
+}
+- (void)captureOutput:(AVCaptureOutput *)output
+    didOutputSampleBuffer:(CMSampleBufferRef)sample
+           fromConnection:(AVCaptureConnection *)connection {
+  @autoreleasepool {
+    if ([output isKindOfClass:AVCaptureAudioDataOutput.class]) {
+      if (output != self.source || self.paused || self.failed) return;
+      CMBlockBufferRef block = CMSampleBufferGetDataBuffer(sample);
+      if (!block) return;
+      size_t bytes = CMBlockBufferGetDataLength(block);
+      size_t old = self.pcm.length;
+      if (old + bytes > audioRate / 2) return; // at most 250ms of mono PCM16
+      self.pcm.length = old + bytes;
+      if (CMBlockBufferCopyDataBytes(block, 0, bytes, (char *)self.pcm.mutableBytes + old))
+        self.pcm.length = old;
+      return;
+    }
+    if (self.writer && !self.failed && !self.paused && self.input.readyForMoreMediaData)
+      [self writeVideo:sample];
+    if (!self.ready || self.png) return;
+    CVPixelBufferRef buffer = CMSampleBufferGetImageBuffer(sample);
+    if (!buffer) return;
+    CIImage *frame = [CIImage imageWithCVPixelBuffer:buffer];
+    if (self.thumbnail) {
+      CGRect b = frame.extent;
+      CGFloat side = MIN(b.size.width, b.size.height);
+      if (side < 1) return;
+      CGRect square = CGRectMake(CGRectGetMidX(b)-side/2, CGRectGetMidY(b)-side/2, side, side);
+      frame = [[frame imageByCroppingToRect:square]
+          imageByApplyingTransform:CGAffineTransformMakeScale(160/side,160/side)];
+    }
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    self.png = [[CIContext contextWithOptions:nil] PNGRepresentationOfImage:frame
+        format:kCIFormatRGBA8 colorSpace:space options:@{}];
+    CGColorSpaceRelease(space);
+    dispatch_semaphore_signal(self.ready);
+  }
 }
 @end
-int thumbnail(void *token, unsigned char *dest, int capacity) {
+
+static Open360Sample *attachCapture(Open360Preview *preview) {
+  if (preview.capture) return preview.capture;
+  AVCaptureVideoDataOutput *output = [AVCaptureVideoDataOutput new];
+  if (!preview.session.isRunning || ![preview.session canAddOutput:output]) return nil;
+  Open360Sample *receiver = [Open360Sample new];
+  receiver.queue = dispatch_queue_create("open360.frames", DISPATCH_QUEUE_SERIAL);
+  output.alwaysDiscardsLateVideoFrames = YES;
+  [output setSampleBufferDelegate:receiver queue:receiver.queue];
+  [preview.session addOutput:output];
+  preview.capture = receiver;
+  preview.output = output;
+  return receiver;
+}
+
+static void detachCapture(Open360Preview *preview) {
+  [preview.output setSampleBufferDelegate:nil queue:NULL];
+  [preview.session removeOutput:preview.output];
+  preview.output = nil;
+  preview.capture = nil;
+}
+
+int thumbnail(void *token, unsigned char *dest, int capacity, int full) {
   @autoreleasepool {
     Open360Preview *preview = (__bridge Open360Preview *)token;
-    AVCaptureSession *live = preview.session;
-    if (!live.isRunning)
-      return 0;
-    AVCaptureVideoDataOutput *output = [AVCaptureVideoDataOutput new];
-    if (![live canAddOutput:output])
-      return 0;
-    Open360Sample *receiver = [Open360Sample new];
-    receiver.ready = dispatch_semaphore_create(0);
-    [output setSampleBufferDelegate:receiver
-                             queue:dispatch_queue_create("open360.thumbnail", DISPATCH_QUEUE_SERIAL)];
-    [live addOutput:output];
-    dispatch_semaphore_wait(receiver.ready, dispatch_time(DISPATCH_TIME_NOW, 900 * NSEC_PER_MSEC));
-    [output setSampleBufferDelegate:nil queue:NULL];
-    [live removeOutput:output];
-    NSData *png = receiver.png;
-    if (!png || capacity <= 0 || png.length > (NSUInteger)capacity)
-      return 0;
+    BOOL temporary = !preview.capture;
+    Open360Sample *receiver = attachCapture(preview);
+    if (!receiver) return 0;
+    dispatch_semaphore_t ready = dispatch_semaphore_create(0);
+    dispatch_sync(receiver.queue, ^{
+      receiver.ready = ready;
+      receiver.thumbnail = !full;
+    });
+    dispatch_semaphore_wait(ready, dispatch_time(DISPATCH_TIME_NOW, 1500 * NSEC_PER_MSEC));
+    __block NSData *png;
+    dispatch_sync(receiver.queue, ^{
+      png = receiver.png;
+      receiver.png = nil;
+      receiver.ready = nil;
+    });
+    if (temporary) detachCapture(preview);
+    if (!png || capacity <= 0 || png.length > (NSUInteger)capacity) return 0;
     memcpy(dest, png.bytes, png.length);
     return (int)png.length;
+  }
+}
+
+static AVAssetWriterInput *audioTrack(void) {
+  AudioStreamBasicDescription pcm = {
+    .mSampleRate = audioRate, .mFormatID = kAudioFormatLinearPCM,
+    .mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
+    .mBytesPerPacket = 2, .mFramesPerPacket = 1, .mBytesPerFrame = 2,
+    .mChannelsPerFrame = 1, .mBitsPerChannel = 16
+  };
+  CMAudioFormatDescriptionRef format = NULL;
+  if (CMAudioFormatDescriptionCreate(NULL, &pcm, 0, NULL, 0, NULL, NULL, &format)) return nil;
+  NSDictionary *aac = @{ AVFormatIDKey:@(kAudioFormatMPEG4AAC),
+    AVSampleRateKey:@(audioRate), AVNumberOfChannelsKey:@1, AVEncoderBitRateKey:@96000 };
+  AVAssetWriterInput *track = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeAudio
+      outputSettings:aac sourceFormatHint:format];
+  CFRelease(format);
+  track.expectsMediaDataInRealTime = YES;
+  return track;
+}
+
+int recording_start(void *token, const char *path) {
+  @autoreleasepool {
+    Open360Preview *preview = (__bridge Open360Preview *)token;
+    if (preview.capture) return 0;
+    NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
+    AVFileType type = [url.pathExtension isEqualToString:@"mov"] ? AVFileTypeQuickTimeMovie : AVFileTypeMPEG4;
+    AVAssetWriter *writer = [AVAssetWriter assetWriterWithURL:url fileType:type error:nil];
+    if (!writer) return 0;
+    Open360Sample *receiver = attachCapture(preview);
+    if (!receiver) return 0;
+    int width = 0, height = 0;
+    preview_size(token, &width, &height);
+    NSDictionary *settings = @{ AVVideoCodecKey:AVVideoCodecTypeH264,
+                                 AVVideoWidthKey:@(width), AVVideoHeightKey:@(height) };
+    AVAssetWriterInput *input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo
+                                                                 outputSettings:settings];
+    input.expectsMediaDataInRealTime = YES;
+    AVAssetWriterInput *audio = audioTrack();
+    if (audio && [writer canAddInput:input] && [writer canAddInput:audio]) {
+      [writer addInput:input];
+      [writer addInput:audio];
+      if ([writer startWriting]) {
+        dispatch_sync(receiver.queue, ^{
+          receiver.input = input;
+          receiver.audio = audio;
+          receiver.pcm = [NSMutableData data];
+          receiver.writer = writer;
+        });
+        return 1;
+      }
+    }
+    detachCapture(preview);
+    return 0;
+  }
+}
+
+void microphones(void *context, void (*emit)(void *, const char *, const char *)) {
+  @autoreleasepool {
+    NSArray *types;
+    if (@available(macOS 14.0, *)) {
+      types = @[AVCaptureDeviceTypeMicrophone, AVCaptureDeviceTypeExternal];
+    } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+      types = @[AVCaptureDeviceTypeBuiltInMicrophone, AVCaptureDeviceTypeExternalUnknown];
+#pragma clang diagnostic pop
+    }
+    AVCaptureDeviceDiscoverySession *devices = [AVCaptureDeviceDiscoverySession
+        discoverySessionWithDeviceTypes:types mediaType:AVMediaTypeAudio
+        position:AVCaptureDevicePositionUnspecified];
+    for (AVCaptureDevice *device in devices.devices)
+      emit(context, device.uniqueID.UTF8String, device.localizedName.UTF8String);
+  }
+}
+
+void recording_pause(void *token, int paused) {
+  Open360Preview *preview = (__bridge Open360Preview *)token;
+  Open360Sample *receiver = preview.capture;
+  if (!receiver) return;
+  dispatch_sync(receiver.queue, ^{
+    if (receiver.paused && !paused) receiver.resume = YES;
+    receiver.paused = paused != 0;
+    receiver.pcm.length = 0;
+  });
+  if (paused) [preview.microphone stopRunning];
+  else [preview.microphone startRunning];
+}
+
+// Independent mic sessions let the user change devices without interrupting video.
+int recording_mic(void *token, const char *identifier) {
+  @autoreleasepool {
+    Open360Preview *preview = (__bridge Open360Preview *)token;
+    Open360Sample *receiver = preview.capture;
+    if (!receiver) return 0;
+    if (!identifier) {
+      dispatch_sync(receiver.queue, ^{
+        receiver.source = nil;
+        receiver.pcm.length = 0;
+      });
+      [preview.microphone stopRunning];
+      preview.microphone = nil;
+      return 1;
+    }
+    AVAuthorizationStatus status = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
+    if (status == AVAuthorizationStatusNotDetermined) {
+      [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio
+          completionHandler:^(BOOL granted){ (void)granted; }];
+      return 2;
+    }
+    if (status != AVAuthorizationStatusAuthorized) return 0;
+    AVCaptureDevice *device = *identifier
+        ? [AVCaptureDevice deviceWithUniqueID:[NSString stringWithUTF8String:identifier]]
+        : [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeAudio];
+    if (![device hasMediaType:AVMediaTypeAudio]) return 0;
+    AVCaptureDeviceInput *input = [AVCaptureDeviceInput deviceInputWithDevice:device error:NULL];
+    AVCaptureSession *session = [AVCaptureSession new];
+    if (!input || ![session canAddInput:input]) return 0;
+    [session addInput:input];
+    AVCaptureAudioDataOutput *output = [AVCaptureAudioDataOutput new];
+    if (![session canAddOutput:output]) return 0;
+    output.audioSettings = @{ AVFormatIDKey:@(kAudioFormatLinearPCM),
+      AVSampleRateKey:@(audioRate), AVNumberOfChannelsKey:@1,
+      AVLinearPCMBitDepthKey:@16, AVLinearPCMIsFloatKey:@NO,
+      AVLinearPCMIsBigEndianKey:@NO, AVLinearPCMIsNonInterleaved:@NO };
+    [output setSampleBufferDelegate:receiver queue:receiver.queue];
+    [session addOutput:output];
+    __block BOOL paused;
+    dispatch_sync(receiver.queue, ^{ paused = receiver.paused; });
+    if (!paused) {
+      [session startRunning];
+      if (!session.isRunning) return 0;
+    }
+    dispatch_sync(receiver.queue, ^{
+      receiver.source = output;
+      receiver.pcm.length = 0;
+    });
+    [preview.microphone stopRunning];
+    preview.microphone = session;
+    return 1;
+  }
+}
+
+int recording_stop(void *token) {
+  @autoreleasepool {
+    Open360Preview *preview = (__bridge Open360Preview *)token;
+    Open360Sample *receiver = preview.capture;
+    if (!receiver) return 0;
+    recording_mic(token, NULL);
+    detachCapture(preview);
+    __block AVAssetWriter *writer;
+    dispatch_sync(receiver.queue, ^{
+      writer = receiver.writer;
+      receiver.writer = nil;
+      if (receiver.wroteFrame && writer.status == AVAssetWriterStatusWriting) {
+        [receiver.input markAsFinished];
+        [receiver.audio markAsFinished];
+      }
+    });
+    if (writer.status != AVAssetWriterStatusWriting) return 0;
+    if (!receiver.wroteFrame) {
+      [writer cancelWriting];
+      return 0;
+    }
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    [writer finishWritingWithCompletionHandler:^{ dispatch_semaphore_signal(done); }];
+    dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+    return !receiver.failed && writer.status == AVAssetWriterStatusCompleted;
   }
 }

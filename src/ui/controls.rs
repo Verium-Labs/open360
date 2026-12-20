@@ -5,11 +5,6 @@ use crate::settings::{LIMITS, NAMES, active};
 use nsh_base::{SliderValue, slider};
 use nsh_core::{element::desktop::current_window, prelude::*};
 
-const RULE: u32 = 0x323538;
-const TEXT: u32 = 0xc8c9ca;
-const DIM: u32 = 0x85888c;
-const TRACK: u32 = 0x44484c;
-
 fn value(i: usize, v: i32) -> String {
     match i {
         2 => format!("{:.1} x", v as f32 / 100.),
@@ -48,14 +43,22 @@ fn adjustment(ui: Ui, i: usize) -> impl IntoElement {
         .max(max as f64)
         .step(step)
         .value(move || SliderValue::Single(current() as f64))
-        .accessibility_label(NAMES[i])
+        .accessibility_label(crate::ui::tr(NAMES[i]))
         .disabled(move || !enabled())
         .track_style(|s| s.h(px(24.)).w_full().justify_center())
-        .indicator_style(|s| s.h(px(2.)).rounded_full().bg(rgb(TRACK)))
-        .thumb_style(move |s| {
-            s.size(px(12.))
+        .indicator_style(|s| {
+            s.h(px(2.))
                 .rounded_full()
-                .bg(move || rgb(if enabled() { 0xffffff } else { TRACK }))
+                .bg(rgb(crate::ui::palette().border))
+        })
+        .thumb_style(move |s| {
+            s.size(px(12.)).rounded_full().bg(move || {
+                rgb(if enabled() {
+                    crate::ui::palette().text
+                } else {
+                    crate::ui::palette().border
+                })
+            })
         })
         .on_change(move |next: &SliderValue| {
             if let SliderValue::Single(v) = *next {
@@ -78,9 +81,15 @@ fn adjustment(ui: Ui, i: usize) -> impl IntoElement {
                 .flex_row()
                 .justify_between()
                 .child(
-                    text(NAMES[i])
+                    text(crate::ui::tr(NAMES[i]))
                         .text_size(px(13.))
-                        .text_color(move || rgb(if enabled() { TEXT } else { DIM })),
+                        .text_color(move || {
+                            rgb(if enabled() {
+                                crate::ui::palette().muted
+                            } else {
+                                crate::ui::palette().subtle
+                            })
+                        }),
                 )
                 .child(
                     text(move || {
@@ -91,7 +100,7 @@ fn adjustment(ui: Ui, i: usize) -> impl IntoElement {
                         }
                     })
                     .text_size(px(12.))
-                    .text_color(rgb(DIM)),
+                    .text_color(rgb(crate::ui::palette().subtle)),
                 ),
         )
         .child(bar)
@@ -113,27 +122,39 @@ fn setting(ui: Ui, i: usize) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .gap(px(5.))
-                .child(text(NAMES[i]).text_size(px(13.)).text_color(rgb(TEXT)))
+                .child(
+                    text(crate::ui::tr(NAMES[i]))
+                        .text_size(px(13.))
+                        .text_color(rgb(crate::ui::palette().muted)),
+                )
                 .child(when(
                     move || i == 15,
                     || {
                         text("ⓘ")
                             .text_size(px(12.))
-                            .text_color(rgb(DIM))
+                            .text_color(rgb(crate::ui::palette().subtle))
                             .tooltip(super::buttons::hint("High dynamic range"))
                     },
                 )),
         )
         .child(when(
             move || !enabled(),
-            || text("Unavailable").text_size(px(11.)).text_color(rgb(DIM)),
+            || {
+                text(crate::ui::tr("Unavailable"))
+                    .text_size(px(11.))
+                    .text_color(rgb(crate::ui::palette().subtle))
+            },
         ))
         .child(when(
             move || enabled() && i == 14,
             move || {
-                text(move || ui.read(|s| ["Off", "50Hz", "60Hz", "Auto"][s.values()[14] as usize]))
-                    .text_size(px(13.))
-                    .text_color(rgb(TEXT))
+                text(move || {
+                    ui.read(|s| {
+                        crate::ui::tr(["Off", "50Hz", "60Hz", "Auto"][s.values()[14] as usize])
+                    })
+                })
+                .text_size(px(13.))
+                .text_color(rgb(crate::ui::palette().muted))
             },
         ))
         .child(when(
@@ -144,8 +165,20 @@ fn setting(ui: Ui, i: usize) -> impl IntoElement {
                     .h(px(18.))
                     .rounded_full()
                     .bg_linear_to_r()
-                    .gradient_from(move || rgb(if on() { 0x02dfbc } else { 0x404346 }))
-                    .gradient_to(move || rgb(if on() { 0x23e66a } else { 0x404346 }))
+                    .gradient_from(move || {
+                        rgb(if on() {
+                            crate::ui::palette().accent_start
+                        } else {
+                            crate::ui::palette().border
+                        })
+                    })
+                    .gradient_to(move || {
+                        rgb(if on() {
+                            crate::ui::palette().accent_end
+                        } else {
+                            crate::ui::palette().border
+                        })
+                    })
                     .child(
                         view()
                             .absolute()
@@ -153,7 +186,7 @@ fn setting(ui: Ui, i: usize) -> impl IntoElement {
                             .left(move || px(if on() { 16. } else { 2. }))
                             .size(px(14.))
                             .rounded_full()
-                            .bg(rgb(0xffffff)),
+                            .bg(rgb(crate::ui::palette().text)),
                     )
             },
         ))
@@ -193,9 +226,9 @@ fn header(ui: Ui, panel: Panel) -> impl IntoElement {
                 .justify_center()
                 .on_press(toggle)
                 .child(
-                    text(if framing { "View" } else { "Image" })
+                    text(crate::ui::tr(if framing { "View" } else { "Image" }))
                         .text_size(px(14.))
-                        .text_color(rgb(0xffffff)),
+                        .text_color(rgb(crate::ui::palette().text)),
                 ),
         )
         .child(when(open, move || {
@@ -207,7 +240,7 @@ fn header(ui: Ui, panel: Panel) -> impl IntoElement {
                         .size(px(28.))
                         .items_center()
                         .justify_center()
-                        .accessibility_label("Reset")
+                        .accessibility_label(crate::ui::tr("Reset"))
                         .on_press(move || {
                             ui.update(move |s| s.reset_controls(panel))
                         })
@@ -215,7 +248,7 @@ fn header(ui: Ui, panel: Panel) -> impl IntoElement {
                             r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#85888c" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 2.5v3h3 M2.5 5.5a5.5 5.5 0 1 1 0 5"/></svg>"##
                         )).size(px(16.))),
                 )
-                .child(view().w(px(1.)).h(px(12.)).mx(px(14.)).bg(rgb(RULE)))
+                .child(view().w(px(1.)).h(px(12.)).mx(px(14.)).bg(rgb(crate::ui::palette().selected)))
         }))
         .child(
             button(64.)
@@ -227,7 +260,7 @@ fn header(ui: Ui, panel: Panel) -> impl IntoElement {
                 .child(
                     view()
                         .rotate(move || deg(if open() { 0. } else { 180. }))
-                        .child(chevron(0., || DIM)),
+                        .child(chevron(0., || crate::ui::palette().subtle)),
                 ),
         )
 }
@@ -290,9 +323,12 @@ fn thumbstick(ui: Ui) -> impl IntoElement {
                     .size(px(56.)),
                 )
                 .child(view().gap(px(3.)).children((0..3).map(|_| {
-                    view().flex_row().gap(px(3.)).children(
-                        (0..3).map(|_| view().size(px(2.)).rounded_full().bg(rgb(0xffffff))),
-                    )
+                    view().flex_row().gap(px(3.)).children((0..3).map(|_| {
+                        view()
+                            .size(px(2.))
+                            .rounded_full()
+                            .bg(rgb(crate::ui::palette().text))
+                    }))
                 }))),
         ))
 }
@@ -307,10 +343,12 @@ pub fn joystick(ui: Ui) -> View {
             hover.set(next);
         }
     };
+    // Arrow hit testing and motor directions use physical coordinates in every locale.
     let mut pad = view()
+        .direction(nsh_core::element::LayoutDirection::Ltr)
         .size(px(128.))
         .rounded_full()
-        .bg(rgb(0x2d3033))
+        .bg(rgb(crate::ui::palette().control))
         .on_mouse_enter(update_hover)
         .on_mouse_move(update_hover)
         .on_mouse_leave(move |_: &MouseEvent| hover.set(None))
@@ -369,11 +407,11 @@ pub fn joystick(ui: Ui) -> View {
                 .pointer_events(PointerEvents::None)
                 .child(chevron(90. + dir as f32 * 90., move || {
                     if held() == Some(dir) {
-                        0xffffff
+                        crate::ui::palette().text
                     } else if highlighted() == Some(dir) {
-                        0xd4d7da
+                        crate::ui::palette().muted
                     } else {
-                        0xa3a5a7
+                        crate::ui::palette().subtle
                     }
                 })),
         );
@@ -386,7 +424,13 @@ fn framing(ui: Ui) -> impl IntoElement {
         // An external stream can wake a parked camera at a different zoom.
         // Check the limit only after reading its current position.
         let disabled = move || ui.read(|s| !s.available(2));
-        let tint = move || rgb(if disabled() { 0x505458 } else { TEXT });
+        let tint = move || {
+            rgb(if disabled() {
+                crate::ui::palette().border
+            } else {
+                crate::ui::palette().muted
+            })
+        };
         button(40.)
             .size(px(40.))
             .items_center()
@@ -422,7 +466,7 @@ fn framing(ui: Ui) -> impl IntoElement {
                 .w(px(40.))
                 .h(px(120.))
                 .rounded_full()
-                .bg(rgb(0x2d3033))
+                .bg(rgb(crate::ui::palette().control))
                 .items_center()
                 .justify_between()
                 .child(zoom(10))
@@ -437,7 +481,7 @@ fn framing(ui: Ui) -> impl IntoElement {
                         })
                     })
                     .text_size(px(12.))
-                    .text_color(rgb(TEXT)),
+                    .text_color(rgb(crate::ui::palette().muted)),
                 )
                 .child(zoom(-10)),
         )
@@ -466,18 +510,23 @@ pub fn image_controls(ui: Ui) -> impl IntoElement {
                 "Saving startup settings to the camera is unavailable",
             ))
             .child(
-                text("Set as startup")
+                text(crate::ui::tr("Set as startup"))
                     .text_size(px(13.))
-                    .text_color(rgb(TEXT)),
+                    .text_color(rgb(crate::ui::palette().muted)),
             )
             .child(
                 view()
                     .rounded_full()
-                    .bg(rgb(0x404346))
+                    .bg(rgb(crate::ui::palette().border))
                     .w(px(32.))
                     .h(px(18.))
                     .p(px(2.))
-                    .child(view().size(px(14.)).rounded_full().bg(rgb(0xffffff))),
+                    .child(
+                        view()
+                            .size(px(14.))
+                            .rounded_full()
+                            .bg(rgb(crate::ui::palette().text)),
+                    ),
             ),
     )
 }
@@ -498,11 +547,11 @@ pub fn controls(ui: Ui) -> impl IntoElement {
             move || ui.read(|s| s.panel() == Some(Panel::Framing)),
             move || framing(ui),
         ))
-        .child(view().h(px(1.)).bg(rgb(RULE)))
+        .child(view().h(px(1.)).bg(rgb(crate::ui::palette().selected)))
         .child(header(ui, Panel::Image))
         .child(when(
             move || ui.read(|s| s.panel() == Some(Panel::Image)),
             move || view().pr(px(4.)).pb(px(16.)).child(image_controls(ui)),
         ))
-        .child(view().h(px(1.)).bg(rgb(RULE)))
+        .child(view().h(px(1.)).bg(rgb(crate::ui::palette().selected)))
 }

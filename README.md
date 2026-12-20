@@ -1,6 +1,6 @@
 # Open360 Link
 
-Portable Rust and Native Shell controller for the original Insta360 Link (USB 2e1a / 4c01). This is an independent early build for Apple Silicon macOS and x64 Windows. The Windows build has been cross-compiled and inspected but needs a real Windows test.
+Portable Rust and Native Shell controller for the original Insta360 Link (USB 2e1a / 4c01). This is an independent early build for Apple Silicon macOS and x64 Windows. The new Windows capture and device controls still need a Windows build and hardware test.
 
 ## Getting started
 
@@ -10,11 +10,25 @@ On macOS, Open360 Link shows a monochrome menu bar icon and appears in the Dock 
 
 On Mac, Open360 Link reads controls when opened. On Windows closing the window exits the app. Click Preview on Windows to connect through DirectShow and start video. If a control is unavailable, the driver may not expose it. Use the refresh icon next to the device to read settings. Relaunch after unplugging the camera.
 
-Click Preview or its camera icon at the bottom left to start video. The adjacent arrow opens Horizontal Flip. This mirrors the local preview where supported. The live label shows the stream height. On first use, allow macOS camera access if desired and click Preview again. Click the camera button again or quit to stop video. Minimizing the window may keep video active. Open360 Link has no microphone input, recording, local AI processing, transcription, or network feature. Camera firmware can retain settings across applications. A camera already in use for a call may respond to framing controls without a separate preview.
+Click Preview or its camera icon at the bottom left to start video. The adjacent arrow opens Horizontal Flip. This mirrors the local preview where supported. The live label shows the stream height. On first use, allow macOS camera access if desired and click Preview again. Click the camera button again or quit to stop video. Minimizing the window may keep video active. Open360 Link has no local AI processing, transcription, or network feature. Camera firmware can retain settings across applications. A camera already in use for a call may respond to framing controls without a separate preview.
 
 Hover over the four center buttons for their names. Click AI Tracking, Whiteboard, Overhead or DeskView to switch modes on the camera. Click the active mode again to return to normal. The green ring shows the mode reported by the camera. Start a stream and refresh if the camera does not confirm a change. The gimbal may move.
 
-Click the chevron below AI Tracking or right-click its icon to choose Head, Half Body or Whole Body framing. Enable Smart Composition in Insta360 Link Controller. The switch in the demo only simulates the expanded and collapsed states. The dimmed microphone and capture icons are inactive. Smaller windows hide the capture tools and keep the microphone and preview controls on the left, with the modes centered in the remaining space.
+During live preview, click the still camera on the right to save a PNG. Click the video camera to start recording. Click the timer to pause or resume and the red stop square to save. Paused time is excluded from the file and timer. Minimizing keeps the recording active.
+
+The microphone beside Preview starts muted each time you open the controller. Use its arrow to select an input or the system default. The selection is saved, and switching inputs leaves the mute state unchanged. Click the microphone to unmute or mute before or during a recording. The app opens the microphone only for unmuted recordings. On macOS, if asked for access, grant permission and click unmute again. Muted sections contain silence on the AAC audio track.
+
+In Settings → General, choose separate folders for screenshots and recordings. Both default to Desktop when available. Recordings use H.264 in MP4 on both platforms, with MOV also available on macOS. Windows recording requires Media Foundation and a DirectShow preview graph that supports RGB32.
+
+Click the chevron below AI Tracking or right-click its icon to choose Head, Half Body or Whole Body framing. Enable Smart Composition in Insta360 Link Controller. The switch in the demo only simulates the expanded and collapsed states.
+
+## Settings
+
+Click the hexagon next to the toolbar button, or press Command+, on macOS or Ctrl+, on Windows. Settings opens in a separate window. Changes save automatically per user in `~/Library/Application Support/Open360 Link/preferences.json` or `%APPDATA%\Open360 Link\preferences.json`.
+
+- **General** changes the app language, capture folders, recording format and appearance. Auto follows the system. English, Spanish, French, Russian, Brazilian Portuguese, Arabic and Simplified Chinese are included.
+- **Camera** changes tracking speed, automatic tracking, single-tap tracking, smart framing and horizontal offset on the connected Link. Unavailable controls are disabled. The reset arrow centers the offset.
+- **Hotkeys** lets you click a shortcut and press its replacement. Escape cancels. Global shortcuts work while another app has focus if the controller or floating toolbar is open. Device slots default to enumeration order. The pencil assigns a specific camera by USB location on macOS or device path on Windows. Moving USB ports may require reassignment.
 
 ## Controls
 

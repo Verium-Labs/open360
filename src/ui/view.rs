@@ -1,5 +1,5 @@
 use super::{Ui, camera, controls, scenes};
-use super::{device, modes, toolbar};
+use super::{capture, device, modes, toolbar};
 use nsh_core::{
     desktop::{QuitMode, WindowAttributes},
     element::{ImageSrc, desktop},
@@ -26,7 +26,7 @@ pub(crate) fn toggle(ui: Ui, host: ElementRef) {
         ui.owner.run(|| {
             spawn(async move {
                 let result = match host.node() {
-                    Some(node) => camera::preview_target(node).await,
+                    Some(node) => camera::preview_target(node, ui.read(|s| s.device_id())).await,
                     None => Err(1),
                 };
                 ui.update(|s| s.preview_result(result));
@@ -60,14 +60,14 @@ fn preview(ui: Ui, host: ElementRef) -> impl IntoElement {
                 .items_center()
                 .gap(px(5.))
                 .child(
-                    text("Preview closed")
+                    text(move || {ui.style.get();crate::ui::tr("Preview closed")})
                         .text_size(px(16.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(0xffffff)),
                 )
                 .child(
                     text(
-                        "You can select Insta360 Link in third-party applications to stream video.",
+                        move || {ui.style.get();crate::ui::tr("You can select Insta360 Link in third-party applications to stream video.")},
                     )
                     .px(px(20.))
                     .text_center()
@@ -90,7 +90,9 @@ fn preview(ui: Ui, host: ElementRef) -> impl IntoElement {
                 && let Some(node) = host.node()
             {
                 spawn(async move {
-                    if let Ok(target) = camera::preview_target(node).await {
+                    if let Ok(target) =
+                        camera::preview_target(node, ui.read(|s| s.device_id())).await
+                    {
                         ui.read(|s| s.resize_preview(target));
                     }
                 });
@@ -104,14 +106,14 @@ fn preview(ui: Ui, host: ElementRef) -> impl IntoElement {
 
 const PANEL: f32 = 276.;
 const PADDING: f32 = 32.;
-const TOOLS_WIDTH: f32 = 206.;
 const MIN_BAR: f32 = modes::WIDTH + 2. * (toolbar::WIDTH + 12.);
-const TOOLS_THRESHOLD: f32 = modes::WIDTH + 2. * (TOOLS_WIDTH + 32.);
 const MIN_WIDTH: f32 = PANEL + 2. * PADDING + MIN_BAR;
 
-fn controller(compact: Signal<bool>) -> impl IntoElement {
-    let ui = Ui::new(std::env::args().any(|a| a == "--demo"));
+fn controller(compact: Signal<bool>, style: Signal<u64>) -> impl IntoElement {
+    let ui = Ui::new(std::env::args().any(|a| a == "--demo"), style);
     let host = element_ref();
+    super::hotkeys::install(ui, host);
+    on_key("mod+,", move |_| super::settings_window::show(ui));
     on_key("escape", move |_| {
         ui.update(|s| {
             s.cancel();
@@ -120,24 +122,23 @@ fn controller(compact: Signal<bool>) -> impl IntoElement {
     });
     let window = desktop::current_window();
     on_key("mod+w", move |_| window.close());
-    let width = signal(940f32);
-    let wide = move || width.get() >= TOOLS_THRESHOLD;
-    // Balance the tools in wide windows. Once they disappear, only the
-    // camera controls reserve space and the modes fill the remaining row.
-    let bar = view()
-        .h(px(90.))
-        .flex_shrink_0()
-        .flex_row()
-        .items_center()
-        .on_layout(move |b: &nsh_core::Bounds<nsh_core::Points>| width.set(b.size.width.0))
-        .child(
-            view()
-                .w(move || px(if wide() { TOOLS_WIDTH } else { toolbar::WIDTH }))
-                .items_start()
-                .child(toolbar::camera_buttons(ui, host)),
-        )
-        .child(view().flex_1().items_center().child(modes::modes(ui)))
-        .child(when(wide, modes::tools));
+    // The expanded capture controls fit within the same width as the preview controls.
+    let side = px(toolbar::WIDTH);
+    let bar = ui.styled(move || {
+        view()
+            .h(px(90.))
+            .flex_shrink_0()
+            .flex_row()
+            .items_center()
+            .child(
+                view()
+                    .w(side)
+                    .items_start()
+                    .child(toolbar::camera_buttons(ui, host)),
+            )
+            .child(view().flex_1().items_center().child(modes::modes(ui)))
+            .child(view().w(side).items_end().child(capture::tools(ui)))
+    });
     let left = view()
         .flex_1()
         .px(px(PADDING))
@@ -154,40 +155,57 @@ fn controller(compact: Signal<bool>) -> impl IntoElement {
                             | "Demo  ·  No camera access"
                             | "Preview on"
                             | "Preview closed" => String::new(),
-                            _ => s.status.clone(),
+                            _ => {
+                                ui.style.get();
+                                crate::ui::tr(&s.status)
+                            }
                         })
                     })
                     .text_size(px(12.))
-                    .text_color(rgb(0xb9bec1))
+                    .text_color(move || {
+                        ui.style.get();
+                        rgb(crate::ui::palette().muted)
+                    })
                     .truncate(),
                 )
-                .child(super::floating::launcher(compact)),
+                .child(ui.styled(move || super::settings_window::launcher(ui)))
+                .child(ui.styled(move || super::floating::launcher(compact))),
         )
         .child(preview(ui, host))
         .child(bar);
-    let panel = view()
-        .w(px(PANEL))
-        .flex_shrink_0()
-        .bg(rgb(0x222528))
-        // Windows draws the system caption buttons over the top right of the client area.
-        .child(when(
-            || cfg!(windows),
-            || view().h(px(38.)).flex_none().window_drag(true),
-        ))
-        .child(device::device(ui))
-        .child(
-            scroll().flex_1().child(
-                view()
-                    .child(scenes::scenes(ui))
-                    .child(controls::controls(ui)),
-            ),
-        );
+    let panel = ui.styled(move || {
+        view()
+            .w(px(PANEL))
+            .flex_shrink_0()
+            .bg(rgb(crate::ui::palette().panel))
+            // Windows draws the system caption buttons over the top right of the client area.
+            .child(when(
+                || cfg!(windows),
+                || view().h(px(38.)).flex_none().window_drag(true),
+            ))
+            .child(device::device(ui))
+            .child(
+                scroll().flex_1().child(
+                    view()
+                        .child(scenes::scenes(ui))
+                        .child(controls::controls(ui)),
+                ),
+            )
+    });
     view()
+        .direction(move || {
+            ui.style.get();
+            super::style::direction()
+        })
         .flex_row()
         .flex_1()
-        .bg(rgb(0x1a1d1f))
+        .bg(move || {
+            ui.style.get();
+            rgb(crate::ui::palette().background)
+        })
         .child(left)
         .child(panel)
+        .child(super::settings_window::window(ui))
         .child(when(
             move || compact.get(),
             move || super::floating::window(ui, compact),
@@ -196,6 +214,7 @@ fn controller(compact: Signal<bool>) -> impl IntoElement {
 
 #[component]
 pub fn App() -> impl IntoElement {
+    let style = signal(0u64);
     let open = signal(true);
     let compact = signal(false);
     let current = stored(None::<desktop::WindowRef>);
@@ -213,18 +232,22 @@ pub fn App() -> impl IntoElement {
             }
         };
         desktop::on_reopen(show);
-        desktop::set_tray(
-            desktop::tray()
-                .icon(ImageSrc::svg_markup(include_str!(
-                    "../../assets/MenuBar.svg"
-                )))
-                .tooltip("Open360 Link")
-                .menu([
-                    desktop::MenuItem::new("Show Open360 Link").on_select(show),
-                    desktop::MenuItem::separator(),
-                    desktop::MenuItem::new("Quit Open360 Link").on_select(desktop::quit),
-                ]),
-        );
+        effect(move || {
+            style.get();
+            desktop::set_tray(
+                desktop::tray()
+                    .icon(ImageSrc::svg_markup(include_str!(
+                        "../../assets/MenuBar.svg"
+                    )))
+                    .tooltip("Open360 Link")
+                    .menu([
+                        desktop::MenuItem::new(crate::ui::tr("Show Open360 Link")).on_select(show),
+                        desktop::MenuItem::separator(),
+                        desktop::MenuItem::new(crate::ui::tr("Quit Open360 Link"))
+                            .on_select(desktop::quit),
+                    ]),
+            )
+        });
     }
     #[cfg(windows)]
     desktop::set_quit_mode(QuitMode::LastWindowClosed);
@@ -236,7 +259,7 @@ pub fn App() -> impl IntoElement {
     attributes.min_size = Some(Some(nsh_core::Size::new(px(MIN_WIDTH), px(540.))));
     desktop::window()
         .id("controller")
-        .title("Open360 Link")
+        .title(crate::ui::tr("Open360 Link"))
         .attributes(attributes)
         .default_size(nsh_core::Size::new(px(1340.), px(840.)))
         .open(open)
@@ -251,7 +274,7 @@ pub fn App() -> impl IntoElement {
         })
         .content(move || {
             current.replace(Some(desktop::current_window()));
-            controller(compact)
+            controller(compact, style)
         })
 }
 

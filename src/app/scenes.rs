@@ -12,7 +12,7 @@ pub(super) fn preset_error(error: &presets::Error) -> String {
         presets::Error::Changed => {
             "Preset file changed. Reopen the controller before editing.".into()
         }
-        presets::Error::Io(e) => format!("Cannot access presets. {e}"),
+        presets::Error::Io(e) => crate::i18n::message("Cannot access presets. %{value}", e),
     }
 }
 
@@ -69,7 +69,7 @@ impl Open360 {
 
     pub(crate) fn start_new(&mut self) {
         if self.presets.len() >= MAX_PRESETS {
-            self.status = format!("{MAX_PRESETS} preset limit")
+            self.status = crate::i18n::message("%{value} preset limit", MAX_PRESETS)
         } else if !self.ok.iter().any(|ok| *ok) {
             self.status = "Connect the camera first".into()
         } else {
@@ -99,11 +99,14 @@ impl Open360 {
         self.selected = Some(i);
         let name = &self.presets[i].name;
         self.status = if !framing {
-            format!("{name} · Image saved. Start preview to update framing.")
+            crate::i18n::message(
+                "%{value} · Image saved. Start preview to update framing.",
+                name,
+            )
         } else if self.ok.iter().any(|ok| !*ok) {
-            format!("{name} · Saved available controls")
+            crate::i18n::message("%{value} · Saved available controls", name)
         } else {
-            format!("{name} · Updated from camera")
+            crate::i18n::message("%{value} · Updated from camera", name)
         };
     }
     fn persist(&mut self, next: Vec<Preset>) -> bool {
