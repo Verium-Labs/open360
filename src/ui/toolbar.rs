@@ -110,7 +110,7 @@ fn settings(ui: Ui, host: ElementRef) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .child(
-                    view().w(px(65.)).items_center().justify_center().child(
+                    view().w(px(66.)).items_center().justify_center().child(
                         text(move || {
                             ui.read(|s| {
                                 let (height, fps) = s.preview_format();
@@ -121,7 +121,6 @@ fn settings(ui: Ui, host: ElementRef) -> impl IntoElement {
                         .text_color(rgb(super::palette().muted)),
                     ),
                 )
-                .child(divider())
                 .child(arrow()),
         )
         .child(

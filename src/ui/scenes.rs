@@ -136,18 +136,7 @@ fn tile(ui: Ui, i: usize) -> impl IntoElement {
                             .size_full()
                             .rounded(px(8.)),
                     )
-                    .child(
-                        view()
-                            .absolute()
-                            .size_full()
-                            .rounded(px(8.))
-                            .pointer_events(PointerEvents::None)
-                            .transition()
-                            .duration(90.)
-                            .bg(rgba(0x00000000))
-                            .group_hover(|s| s.bg(rgba(0xffffff0d)))
-                            .group_active(|s| s.bg(rgba(0x0000000d))),
-                    )
+                    .child(super::buttons::tile_overlay(8.))
             },
         ));
     nsh_base::button()
@@ -192,7 +181,6 @@ pub fn scenes(ui: Ui) -> impl IntoElement {
     let removing = move || ui.read(|s| s.removing());
     let editing = move || ui.read(|s| s.editing_name().is_some());
     let normal = move || !editing() && !removing();
-    let help = "Use + to save a scene. Click to apply or right-click for more options.";
     let heading = view()
         .flex_row()
         .items_center()
@@ -202,23 +190,6 @@ pub fn scenes(ui: Ui) -> impl IntoElement {
             text(crate::ui::tr("Scene presets"))
                 .text_size(px(14.))
                 .text_color(rgb(crate::ui::palette().text)),
-        )
-        .child(
-            button(11.)
-                .size(px(11.))
-                .rounded_full()
-                .border_1()
-                .border_color(rgb(crate::ui::palette().subtle))
-                .items_center()
-                .justify_center()
-                .accessibility_label(crate::ui::tr("Scene preset help"))
-                .tooltip(super::buttons::hint(help))
-                .on_press(move || ui.update(|s| s.status = help.into()))
-                .child(
-                    text("?")
-                        .text_size(px(9.))
-                        .text_color(rgb(crate::ui::palette().muted)),
-                ),
         )
         .child(view().flex_1())
         .child(when(normal, move || {

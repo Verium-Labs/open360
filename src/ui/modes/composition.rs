@@ -100,8 +100,6 @@ fn panel(ui: Ui, enabled: Signal<bool>, more: Signal<bool>) -> impl IntoElement 
                 .into_element(),
         )
     };
-    let question =
-        r#"<circle cx="12" cy="12" r="10"/><path d="M9 9a3 3 0 1 1 5 2l-2 2v1m0 3v.2"/>"#;
     let header = row
         .flex_row()
         .items_center()
@@ -112,12 +110,7 @@ fn panel(ui: Ui, enabled: Signal<bool>, more: Signal<bool>) -> impl IntoElement 
                 .text_size(px(13.))
                 .text_color(rgb(crate::ui::palette().text)),
         )
-        .child(
-            view()
-                .ml(px(5.))
-                .tooltip(hint(HELP))
-                .child(icon(question, 13.)),
-        )
+        .child(view().ml(px(5.)).child(crate::ui::buttons::info(HELP)))
         .child(view().flex_1())
         .child(control);
     let details = button(232.)

@@ -29,6 +29,20 @@ pub fn tile_artwork(width: f32, height: f32, background: u32) -> View {
         .group_active(|s| s.bg(fill(0.95)).scale(press_scale(width)))
 }
 
+// Photos and multi-color previews need feedback over the entire image.
+pub fn tile_overlay(radius: f32) -> View {
+    view()
+        .absolute()
+        .inset_0()
+        .rounded(px(radius))
+        .pointer_events(PointerEvents::None)
+        .transition()
+        .duration(90.)
+        .bg(rgba(0x00000000))
+        .group_hover(|s| s.bg(rgba(0xffffff0d)))
+        .group_active(|s| s.bg(rgba(0x0000000d)))
+}
+
 pub fn pressed(span: f32) -> impl FnOnce(StyleRefinement) -> StyleRefinement {
     move |style| {
         style
@@ -63,6 +77,14 @@ pub fn hint(label: &'static str) -> nsh_base::TooltipElement {
                 .text_size(px(12.))
                 .text_color(rgb(crate::ui::palette().text)),
         )
+}
+
+pub fn info(label: &'static str) -> impl IntoElement {
+    text("ⓘ")
+        .text_size(px(12.))
+        .text_color(rgb(crate::ui::palette().subtle))
+        .label(crate::ui::tr(label))
+        .tooltip(hint(label))
 }
 
 pub fn checkable(

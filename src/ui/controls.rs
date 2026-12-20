@@ -133,12 +133,7 @@ fn setting(ui: Ui, i: usize) -> impl IntoElement {
                 )
                 .child(when(
                     move || i == 15,
-                    || {
-                        text("ⓘ")
-                            .text_size(px(12.))
-                            .text_color(rgb(crate::ui::palette().subtle))
-                            .tooltip(super::buttons::hint("High dynamic range"))
-                    },
+                    || super::buttons::info("High dynamic range"),
                 )),
         )
         .child(when(
@@ -185,7 +180,7 @@ fn chevron(angle: f32, tint: impl Fn() -> u32 + Copy + 'static) -> impl IntoElem
 fn header(ui: Ui, panel: Panel) -> impl IntoElement {
     const CHEVRON_WIDTH: f32 = 20.;
     const DIVIDER_GAP: f32 = 14.;
-    const RESET_SIZE: f32 = 28.;
+    const RESET_SIZE: f32 = 32.;
     let framing = panel == Panel::Framing;
     let open = move || ui.read(|s| s.panel() == Some(panel));
     let label = crate::ui::tr(if framing { "View" } else { "Image" });
@@ -232,16 +227,15 @@ fn header(ui: Ui, panel: Panel) -> impl IntoElement {
         )
         // Keep Reset outside the toggle's event path.
         .child(when(open, move || {
-            view()
+            button(RESET_SIZE)
                 .absolute()
                 .right(px(CHEVRON_WIDTH + 2. * DIVIDER_GAP + 1.))
                 .size(px(RESET_SIZE))
                 .items_center()
                 .justify_center()
-                .focusable(true)
-                .role(AccessibilityRole::Button)
-                .label(crate::ui::tr("Reset"))
-                .on_press(move |_: &()| ui.update(move |s| s.reset_controls(panel)))
+                .accessibility_label(crate::ui::tr("Reset"))
+                .tooltip(super::buttons::hint("Reset"))
+                .on_press(move || ui.update(move |s| s.reset_controls(panel)))
                 .child(svg(nsh_core::element::ImageSrc::svg_markup(
                     r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#85888c" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 2.5v3h3 M2.5 5.5a5.5 5.5 0 1 1 0 5"/></svg>"##
                 )).size(px(16.)))

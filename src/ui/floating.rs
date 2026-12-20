@@ -129,9 +129,14 @@ pub fn window(ui: Ui, compact: Signal<bool>) -> impl IntoElement {
                         .bg(rgb(crate::ui::palette().background))
                         .child(
                             action("Close", "M5 5l14 14M19 5L5 19", 32.)
+                                .rounded(px(0.))
                                 .on_press(move || win.close()),
                         )
-                        .child(action("Show controller", RESTORE, 32.).on_press(restore)),
+                        .child(
+                            action("Show controller", RESTORE, 32.)
+                                .rounded(px(0.))
+                                .on_press(restore),
+                        ),
                 )
                 .child(framing(ui))
                 .child(divider())
