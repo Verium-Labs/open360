@@ -1,5 +1,5 @@
 use super::buttons::button;
-use super::{Ui, gimbal};
+use super::{ImageSrc, Ui, gimbal};
 use crate::app::Panel;
 use crate::settings::{LIMITS, NAMES, active};
 use nsh_base::{SliderValue, slider};
@@ -159,7 +159,7 @@ fn setting(ui: Ui, i: usize) -> impl IntoElement {
         ))
 }
 
-fn chevron(angle: f32, tint: u32) -> impl IntoElement {
+fn chevron(angle: f32, tint: impl Fn() -> u32 + Copy + 'static) -> impl IntoElement {
     view()
         .size(px(12.))
         .rotate(deg(angle))
@@ -172,7 +172,7 @@ fn chevron(angle: f32, tint: u32) -> impl IntoElement {
                 .w(px(7.))
                 .h(px(0.85))
                 .rounded_full()
-                .bg(rgb(tint))
+                .bg(move || rgb(tint()))
                 .rotate(deg(a))
         }))
 }
@@ -227,8 +227,53 @@ fn header(ui: Ui, panel: Panel) -> impl IntoElement {
                 .child(
                     view()
                         .rotate(move || deg(if open() { 0. } else { 180. }))
-                        .child(chevron(0., DIM)),
+                        .child(chevron(0., || DIM)),
                 ),
+        )
+}
+
+fn thumbstick(ui: Ui) -> impl IntoElement {
+    let grip = move || ui.read(|s| s.stick.grip());
+    let layer = move |markup: &'static str, size: f32, travel: f32| {
+        let inset = 64. - size / 2.;
+        svg(ImageSrc::svg_markup(markup))
+            .absolute()
+            .size(px(size))
+            .left(move || px(inset + travel * grip().0))
+            .top(move || px(inset + travel * grip().1))
+    };
+    // The neck follows halfway so the cap stays connected at full travel.
+    view()
+        .absolute()
+        .size(px(128.))
+        .pointer_events(PointerEvents::None)
+        .child(layer(
+            include_str!("../../assets/stick-socket.svg"),
+            64.,
+            0.,
+        ))
+        .child(
+            view()
+                .absolute()
+                .size(px(30.))
+                .rounded_full()
+                .left(move || px(49. + grip().0 * 0.5))
+                .top(move || px(49. + grip().1 * 0.5))
+                .gradient_from(rgb(0x42474d))
+                .gradient_to(rgb(0x141619)),
+        )
+        .child(layer(include_str!("../../assets/stick-grip.svg"), 56., 1.))
+        .child(
+            view()
+                .absolute()
+                .left(move || px(58. + grip().0))
+                .top(move || px(57. + grip().1))
+                .gap(px(3.))
+                .children((0..3).map(|_| {
+                    view().flex_row().gap(px(3.)).children(
+                        (0..3).map(|_| view().size(px(2.)).rounded_full().bg(rgb(0xffffff))),
+                    )
+                })),
         )
 }
 
@@ -254,40 +299,38 @@ fn framing(ui: Ui) -> impl IntoElement {
         .on_responder_release(move |_: &ResponderEvent| ui.update(|s| s.stick.stop()))
         .on_responder_terminate(move |_: &ResponderEvent| ui.update(|s| s.stick.stop()));
 
-    for (angle, x, y) in [
-        (0., 64., 22.),
-        (90., 106., 64.),
-        (180., 64., 106.),
-        (270., 22., 64.),
-    ] {
+    let held = move || ui.read(|s| s.stick.held_arrow());
+    const SECTOR: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128">
+        <path d="M64 64L109.255 18.745A64 64 0 0 1 109.255 109.255Z" fill="#3e4349"/>
+    </svg>"##;
+    pad = pad.child(
+        svg(ImageSrc::svg_markup(SECTOR))
+            .absolute()
+            .size(px(128.))
+            .pointer_events(PointerEvents::None)
+            .opacity(move || if held().is_some() { 1f32 } else { 0. })
+            .rotate(move || deg(held().unwrap_or_default() as f32 * 90.)),
+    );
+    for (dir, (x, y)) in [(106., 64.), (64., 106.), (22., 64.), (64., 22.)]
+        .into_iter()
+        .enumerate()
+    {
         pad = pad.child(
             view()
                 .absolute()
                 .left(px(x - 6.))
                 .top(px(y - 6.))
                 .pointer_events(PointerEvents::None)
-                .child(chevron(angle, 0xa3a5a7)),
+                .child(chevron(90. + dir as f32 * 90., move || {
+                    if held() == Some(dir) {
+                        0xffffff
+                    } else {
+                        0xa3a5a7
+                    }
+                })),
         );
     }
-    pad = pad.child(
-        view()
-            .absolute()
-            .pointer_events(PointerEvents::None)
-            .size(px(44.))
-            .rounded_full()
-            .left(move || px(42. + ui.read(|s| s.stick.grip().0)))
-            .top(move || px(42. + ui.read(|s| s.stick.grip().1)))
-            .items_center()
-            .justify_center()
-            .bg(rgb(TRACK))
-            .gap(px(3.))
-            .children((0..3).map(|_| {
-                view()
-                    .flex_row()
-                    .gap(px(3.))
-                    .children((0..3).map(|_| view().size(px(2.)).rounded_full().bg(rgb(0xffffff))))
-            })),
-    );
+    pad = pad.child(thumbstick(ui));
     let zoom = move |delta: i32| {
         // An external stream can wake a parked camera at a different zoom.
         // Check the limit only after reading its current position.

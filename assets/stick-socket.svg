@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="lip" x2="0" y2="1">
+      <stop stop-color="#181a1d"/>
+      <stop offset="1" stop-color="#51555a"/>
+    </linearGradient>
+    <linearGradient id="well" x2="0" y2="1">
+      <stop stop-color="#090b0d"/>
+      <stop offset="1" stop-color="#222529"/>
+    </linearGradient>
+    <radialGradient id="ball" cx=".38" cy=".2" r=".8">
+      <stop stop-color="#676c72"/>
+      <stop offset=".58" stop-color="#393e43"/>
+      <stop offset=".92" stop-color="#1b1e22"/>
+      <stop offset="1" stop-color="#101215"/>
+    </radialGradient>
+  </defs>
+  <circle cx="32" cy="32" r="31" fill="url(#lip)"/>
+  <circle cx="32" cy="32" r="30" fill="url(#well)"/>
+  <circle cx="32" cy="32" r="27" fill="url(#ball)"/>
+</svg>
