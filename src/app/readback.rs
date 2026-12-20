@@ -73,6 +73,9 @@ impl Open360 {
         self.v = actual;
         self.base = actual;
         self.ok = ok;
+        if self.switching.is_none() {
+            self.read_modes();
+        }
     }
 }
 #[test]

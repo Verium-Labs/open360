@@ -1,8 +1,24 @@
-// These are inactive until the Link exposes the corresponding camera operations.
 use nsh_core::{element::ImageSrc, prelude::*};
 
 const CIRCLE: u32 = 0x24282b;
-const LABEL: u32 = 0x73777b;
+use super::{Ui, buttons::button};
+use crate::camera::Mode;
+mod composition;
+
+const SIZE: f32 = 50.;
+const GAP: f32 = 12.;
+pub const WIDTH: f32 = 4. * SIZE + 3. * GAP;
+
+fn toggle(ui: Ui, mode: Mode) {
+    if ui.update(|s| s.toggle_mode(mode)) {
+        ui.owner.run(|| {
+            set_timeout(std::time::Duration::from_millis(1700), move || {
+                ui.update(super::Open360::verify_mode)
+            })
+        });
+    }
+}
+
 const FRAME: &str =
     r#"<path d="M3 8V5q0-2 2-2h3 M16 3h3q2 0 2 2v3 M21 16v3q0 2-2 2h-3 M8 21H5q-2 0-2-2v-3"/>"#;
 
@@ -13,54 +29,63 @@ fn icon(body: &str, size: f32) -> impl IntoElement {
     svg(ImageSrc::svg_markup(&source)).size(px(size))
 }
 
-pub fn modes() -> impl IntoElement {
+pub fn modes(ui: Ui) -> impl IntoElement {
     let tracking = r##"<circle cx="12" cy="9" r="2.5" fill="#afb1b4" stroke="none"/><path d="M7 17v-2c0-4 10-4 10 0v2Z" fill="#afb1b4" stroke="none"/>"##;
     let board = r##"<rect x="6" y="7.5" width="12" height="9" rx="1.5" fill="#afb1b4" stroke="none"/><path d="M9 13l1.5-2 2.5 2 2-2.5" stroke="#24282b"/>"##;
     let overhead = r##"<path d="M8 3h8v2H8zM11 5h2v1h-2zM11 6.5h2a2 2 0 0 1 2 2v4a3 3 0 0 1-6 0v-4a2 2 0 0 1 2-2" stroke="none" fill="#afb1b4"/><circle cx="12" cy="9.5" r="1" stroke="none" fill="#24282b"/><path d="M9 16l-3 3m9-3 3 3" stroke-dasharray="1 2"/><path d="M5 21h14"/>"##;
     let desk = r##"<defs><linearGradient id="light" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#afb1b4"/><stop offset="1" stop-color="#afb1b4" stop-opacity="0"/></linearGradient></defs><path d="M9 14l6-1 6 8H5z" fill="url(#light)" stroke="none"/><g transform="rotate(-12 11 8)" fill="#afb1b4" stroke="none"><rect x="6" y="2" width="9" height="8" rx="2"/><path d="M8 9h5l2 4H7z"/></g><path d="M3 21h18"/>"##;
-    view()
-        .flex_row()
-        .pt(px(21.))
-        .pointer_events(PointerEvents::None)
-        .children(
-            [
-                ("AI Tracking", tracking),
-                ("Whiteboard", board),
-                ("Overhead", overhead),
-                ("DeskView", desk),
-            ]
-            .map(|(title, shape)| {
-                let frame = if matches!(title, "AI Tracking" | "Whiteboard") {
-                    FRAME
-                } else {
-                    ""
-                };
+    let open = signal(false);
+    let anchor = element_ref();
+    view().flex_row().gap(px(GAP)).children(
+        [
+            (Mode::Tracking, "AI Tracking", tracking),
+            (Mode::Whiteboard, "Whiteboard", board),
+            (Mode::Overhead, "Overhead", overhead),
+            (Mode::DeskView, "DeskView", desk),
+        ]
+        .map(|(mode, title, shape)| {
+            let frame = if matches!(mode, Mode::Tracking | Mode::Whiteboard) {
+                FRAME
+            } else {
+                ""
+            };
+            let selected = move || ui.read(|s| s.mode == Some(mode));
+            let help = if mode == Mode::Tracking {
+                "AI Tracking · Right-click for framing"
+            } else {
+                title
+            };
+            let control = button(SIZE)
+                .size(px(SIZE))
+                .rounded_full()
+                .bg(rgb(CIRCLE))
+                .border_2()
+                .border_color(move || rgb(if selected() { 0x00e897 } else { CIRCLE }))
+                .items_center()
+                .justify_center()
+                .accessibility_label(move || Some(title.into()))
+                .tooltip(super::buttons::hint(help))
+                .on_context_menu(move |_: &ContextMenuEvent| {
+                    if mode == Mode::Tracking {
+                        open.set(true);
+                    }
+                })
+                .on_press(move || {
+                    toggle(ui, mode);
+                })
+                .child(icon(&format!("{frame}{shape}"), 24.));
+            if mode == Mode::Tracking {
                 view()
-                    .w(px(84.))
-                    .gap(px(8.))
-                    .items_center()
-                    .child(
-                        view()
-                            .size(px(58.))
-                            .rounded_full()
-                            .bg(rgb(CIRCLE))
-                            .items_center()
-                            .justify_center()
-                            .child(icon(&format!("{frame}{shape}"), 24.)),
-                    )
-                    .child(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(3.))
-                            .child(text(title).text_size(px(12.)).text_color(rgb(LABEL)))
-                            .child(when(
-                                move || title == "AI Tracking",
-                                || icon(r#"<path d="M3 16l9-9 9 9"/>"#, 11.),
-                            )),
-                    )
-            }),
-        )
+                    .size(px(SIZE))
+                    .element_ref(&anchor)
+                    .child(control)
+                    .child(composition::popover(ui, anchor, open))
+                    .into_element()
+            } else {
+                control.into_element()
+            }
+        }),
+    )
 }
 
 pub fn tools() -> impl IntoElement {
@@ -70,7 +95,6 @@ pub fn tools() -> impl IntoElement {
     let captions = r#"<path d="M4 3h16q2 0 2 2v11q0 2-2 2H10l-6 4v-4q-2 0-2-2V5q0-2 2-2zM6 7h6m-3 0v7m5-5h4m-2 0v5"/>"#;
     view()
         .flex_row()
-        .pt(px(32.))
         .gap(px(12.))
         .pointer_events(PointerEvents::None)
         .children(

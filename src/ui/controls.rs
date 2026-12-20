@@ -120,7 +120,7 @@ fn setting(ui: Ui, i: usize) -> impl IntoElement {
                         text("ⓘ")
                             .text_size(px(12.))
                             .text_color(rgb(DIM))
-                            .tooltip(text("High dynamic range"))
+                            .tooltip(super::buttons::hint("High dynamic range"))
                     },
                 )),
         )
@@ -368,7 +368,9 @@ fn image_controls(ui: Ui) -> impl IntoElement {
             .justify_between()
             .h(px(36.))
             .opacity(0.65f32)
-            .tooltip(text("Saving startup settings to the camera is unavailable"))
+            .tooltip(super::buttons::hint(
+                "Saving startup settings to the camera is unavailable",
+            ))
             .child(
                 text("Set as startup")
                     .text_size(px(13.))

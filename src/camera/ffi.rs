@@ -179,7 +179,7 @@ impl Camera {
         &self,
         write: bool,
         register: (i32, i32, usize),
-        bytes: &mut [u8; 8],
+        bytes: &mut [u8],
     ) -> bool {
         let (unit, selector, len) = register;
         assert!(len <= bytes.len());

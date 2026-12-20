@@ -102,6 +102,13 @@ fn preview(ui: Ui, host: ElementRef) -> impl IntoElement {
         ))
 }
 
+const PANEL: f32 = 276.;
+const PADDING: f32 = 32.;
+const TOOLS_WIDTH: f32 = 206.;
+const MIN_BAR: f32 = modes::WIDTH + 2. * (toolbar::WIDTH + 12.);
+const TOOLS_THRESHOLD: f32 = modes::WIDTH + 2. * (TOOLS_WIDTH + 32.);
+const MIN_WIDTH: f32 = PANEL + 2. * PADDING + MIN_BAR;
+
 fn controller() -> impl IntoElement {
     let ui = Ui::new(std::env::args().any(|a| a == "--demo"));
     let host = element_ref();
@@ -114,57 +121,26 @@ fn controller() -> impl IntoElement {
     let window = desktop::current_window();
     on_key("mod+w", move |_| window.close());
     let width = signal(940f32);
-    const PREVIEW: f32 = 199.;
-    const MODES: f32 = 4. * 84.;
-    const TOOLS: f32 = 206.;
-    const GAP: f32 = 12.;
-    let stacked = move || width.get() < PREVIEW + GAP + MODES;
+    let wide = move || width.get() >= TOOLS_THRESHOLD;
+    // Balance the tools in wide windows. Once they disappear, only the
+    // camera controls reserve space and the modes fill the remaining row.
     let bar = view()
-        .h(move || px(if stacked() { 156. } else { 117. }))
+        .h(px(90.))
         .flex_shrink_0()
+        .flex_row()
+        .items_center()
         .on_layout(move |b: &nsh_core::Bounds<nsh_core::Points>| width.set(b.size.width.0))
         .child(
             view()
-                .absolute()
-                .left(move || {
-                    px(if stacked() {
-                        (width.get() - PREVIEW) / 2.
-                    } else {
-                        0.
-                    })
-                })
-                .top(move || px(if stacked() { 12. } else { 32. }))
+                .w(move || px(if wide() { TOOLS_WIDTH } else { toolbar::WIDTH }))
+                .items_start()
                 .child(toolbar::camera_buttons(ui, host)),
         )
-        .child(
-            view()
-                .absolute()
-                .left(move || {
-                    px(if stacked() {
-                        0.
-                    } else {
-                        (2. * (PREVIEW + GAP) + MODES - width.get()).max(0.)
-                    })
-                })
-                .right(px(0.))
-                .top(move || px(if stacked() { 40. } else { 0. }))
-                .items_center()
-                .child(modes::modes())
-                .pointer_events(PointerEvents::None),
-        )
-        .child(when(
-            move || width.get() >= MODES + 2. * (TOOLS + GAP),
-            || {
-                view()
-                    .absolute()
-                    .right(px(0.))
-                    .top(px(0.))
-                    .child(modes::tools())
-            },
-        ));
+        .child(view().flex_1().items_center().child(modes::modes(ui)))
+        .child(when(wide, modes::tools));
     let left = view()
         .flex_1()
-        .px(px(32.))
+        .px(px(PADDING))
         .child(
             view()
                 .h(px(41.))
@@ -189,7 +165,7 @@ fn controller() -> impl IntoElement {
         .child(preview(ui, host))
         .child(bar);
     let panel = view()
-        .w(px(276.))
+        .w(px(PANEL))
         .flex_shrink_0()
         .bg(rgb(0x222528))
         // Windows draws the system caption buttons over the top right of the client area.
@@ -249,7 +225,7 @@ pub fn App() -> impl IntoElement {
     title_bar.style = nsh_core::desktop::TitleBarStyle::Hidden;
     title_bar.height = Some(px(38.));
     attributes.title_bar = Some(title_bar);
-    attributes.min_size = Some(Some(nsh_core::Size::new(px(780.), px(540.))));
+    attributes.min_size = Some(Some(nsh_core::Size::new(px(MIN_WIDTH), px(540.))));
     desktop::window()
         .id("controller")
         .title("open360")
