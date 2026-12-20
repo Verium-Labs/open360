@@ -16,7 +16,11 @@ The app is in alpha and has been tested on **macOS (Apple Silicon)** and **Windo
 
 Choose a download from [GitHub Releases](https://github.com/Verium-Labs/open360/releases).
 
+Windows preview requires the DirectShow Sample Grabber and a camera format that can deliver RGB32 frames. If preview fails, try 1080p at 30 fps.
+
 ## Build from source
+
+The application is written in Rust. The camera backends in `src/camera/ffi` use Rust bindings to IOKit and AVFoundation on macOS and DirectShow, Media Foundation and WinMM on Windows.
 
 Install stable Rust and the native build tools for your platform. On macOS, use Xcode. On Windows, use the MSVC Rust toolchain, Visual Studio C++ build tools, and the Windows SDK.
 

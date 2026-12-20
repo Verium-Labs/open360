@@ -1,55 +1,24 @@
 fn main() {
-    let target = std::env::var("CARGO_CFG_TARGET_OS").expect("Cargo target OS");
-    let file = match target.as_str() {
-        "macos" => "mac.m",
-        "windows" => "win.cpp",
-        other => panic!("Open360 Link supports macOS and Windows. Unsupported target {other}"),
-    };
-    let mac = target == "macos";
-    println!("cargo:rerun-if-changed={file}");
-    let mut b = cc::Build::new();
-    if mac {
-        b.flag("-fobjc-arc");
-    } else {
-        b.cpp(true).cpp_link_stdlib(None);
-        if std::env::var("CARGO_CFG_TARGET_ENV").unwrap() == "gnu" {
-            b.flag("-fno-exceptions").flag("-fno-rtti");
+    // Match the controller's previous thumbnail exactly, without decoding
+    // a 2048x768 PNG or allocating resize scratch space on every launch.
+    println!("cargo:rerun-if-changed=assets/preview.png");
+    let artwork = image::open("assets/preview.png")
+        .expect("preview artwork")
+        .thumbnail(1024, 384)
+        .into_rgba8();
+    assert_eq!(artwork.dimensions(), (1024, 384));
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    std::fs::write(out.join("preview.rgba"), artwork.as_raw()).expect("write preview artwork");
+
+    match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
+        Ok("macos") => {}
+        Ok("windows") => {
+            println!("cargo:rerun-if-changed=packaging/open360.rc");
+            println!("cargo:rerun-if-changed=assets/Open360.ico");
+            embed_resource::compile("packaging/open360.rc", embed_resource::NONE)
+                .manifest_required()
+                .expect("Windows application icon");
         }
-    }
-    b.file(file).compile("camera");
-    if mac {
-        for lib in [
-            "IOKit",
-            "CoreFoundation",
-            "AppKit",
-            "AVFoundation",
-            "QuartzCore",
-            "CoreImage",
-            "CoreMedia",
-            "CoreGraphics",
-        ] {
-            println!("cargo:rustc-link-lib=framework={lib}");
-        }
-    } else {
-        println!("cargo:rerun-if-changed=recording.h");
-        println!("cargo:rerun-if-changed=packaging/open360.rc");
-        println!("cargo:rerun-if-changed=assets/Open360.ico");
-        embed_resource::compile("packaging/open360.rc", embed_resource::NONE)
-            .manifest_required()
-            .expect("Windows application icon");
-        for lib in [
-            "ole32",
-            "oleaut32",
-            "strmiids",
-            "uuid",
-            "ksuser",
-            "user32",
-            "winmm",
-            "mfplat",
-            "mfreadwrite",
-            "mfuuid",
-        ] {
-            println!("cargo:rustc-link-lib={lib}");
-        }
+        _ => panic!("Open360 Link supports macOS and Windows"),
     }
 }

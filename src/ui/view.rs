@@ -11,13 +11,20 @@ use nsh_platform_macos as platform;
 use nsh_platform_windows as platform;
 
 #[cfg(target_os = "macos")]
-#[allow(unsafe_code)]
 fn dock_visible(visible: bool) {
-    unsafe extern "C" {
-        fn controller_set_dock_visible(visible: bool);
-    }
-    // The native bridge queues the policy change on AppKit's main thread.
-    unsafe { controller_set_dock_visible(visible) }
+    use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy as Policy};
+    dispatch2::DispatchQueue::main().exec_async(move || {
+        let app = NSApplication::sharedApplication(objc2::MainThreadMarker::new().unwrap());
+        app.setActivationPolicy(if visible {
+            Policy::Regular
+        } else {
+            Policy::Accessory
+        });
+        if visible {
+            #[allow(deprecated)]
+            app.activateIgnoringOtherApps(true);
+        }
+    });
 }
 
 pub(crate) fn toggle(ui: Ui, host: ElementRef) {
@@ -25,16 +32,41 @@ pub(crate) fn toggle(ui: Ui, host: ElementRef) {
         // Keep the request tied to the controller window.
         ui.owner.run(|| {
             spawn(async move {
+                #[cfg(windows)]
+                let result = async {
+                    let _ = host;
+                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+                    if !ui.read(|s| s.has_camera()) {
+                        let id = ui.read(|s| s.retry_device());
+                        let connection = camera::connect(deadline, move || {
+                            camera::Camera::open_device(id).map(super::Open360::read_connection)
+                        })
+                        .await?;
+                        ui.update(|s| s.install_connection(connection));
+                    }
+                    camera::preview_target(
+                        deadline,
+                        ui.read(|s| s.preview_worker())
+                            .ok_or(camera::PreviewError::Unavailable)?,
+                        ui.read(|s| s.device_id()),
+                        ui.read(|s| s.preview_format()),
+                        ui.read(|s| s.mirrored()),
+                    )
+                    .await
+                }
+                .await;
+                #[cfg(target_os = "macos")]
                 let result = match host.node() {
                     Some(node) => {
                         camera::preview_target(
                             node,
                             ui.read(|s| s.device_id()),
                             ui.read(|s| s.preview_format()),
+                            ui.read(|s| s.mirrored()),
                         )
                         .await
                     }
-                    None => Err(1),
+                    None => Err(camera::PreviewError::Unavailable),
                 };
                 ui.update(|s| s.preview_result(result));
             })
@@ -43,11 +75,11 @@ pub(crate) fn toggle(ui: Ui, host: ElementRef) {
 }
 
 fn preview(ui: Ui, host: ElementRef) -> impl IntoElement {
-    let artwork = ::image::load_from_memory(include_bytes!("../../assets/preview.png"))
-        .expect("preview artwork")
-        .thumbnail(1024, 384)
-        .into_rgba8();
-    let src = ImageSrc::rgba(artwork.width(), artwork.height(), artwork.into_raw());
+    let src = ImageSrc::rgba(
+        1024,
+        384,
+        &include_bytes!(concat!(env!("OUT_DIR"), "/preview.rgba"))[..],
+    );
     let offset = signal(60f32);
     let placeholder = move || {
         view()
@@ -83,8 +115,44 @@ fn preview(ui: Ui, host: ElementRef) -> impl IntoElement {
                 ),
         )
     };
+    #[cfg(windows)]
+    let live = when(
+        move || ui.read(|s| s.preview().is_live()),
+        move || {
+            // NSH uploads images asynchronously. Keep the current picture
+            // visible until the other layer has finished uploading its frame.
+            let layers = [signal(None::<ImageSrc>), signal(None::<ImageSrc>)];
+            let front = signal(0usize);
+            let loading = signal(false);
+            set_interval(std::time::Duration::from_millis(33), move || {
+                if ui.state.with(|s| s.app.poll_preview()) {
+                    ui.revision.update(|n| *n += 1);
+                }
+                if !loading.get()
+                    && let Some(frame) = ui.read(|s| s.live_image())
+                {
+                    loading.set(true);
+                    layers[1 - front.get()].set(Some(frame));
+                }
+            });
+            let layer = move |index: usize| {
+                image(move || layers[index].get().unwrap_or_else(|| "".into()))
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                    .object_fit(nsh_core::ResizeMode::Contain)
+                    .opacity(move || if front.get() == index { 1.0f32 } else { 0.0f32 })
+                    .on_load(move |_: &_| {
+                        front.set(index);
+                        loading.set(false);
+                    })
+                    .on_error(move |_: &str| loading.set(false))
+            };
+            view().absolute().inset_0().child(layer(0)).child(layer(1))
+        },
+    );
     // Keep the native parent mounted during preview. Only hide its empty state.
-    view()
+    let panel = view()
         .flex_1()
         .element_ref(&host)
         .bg(rgb(0x080e14))
@@ -92,27 +160,14 @@ fn preview(ui: Ui, host: ElementRef) -> impl IntoElement {
         .rounded(px(12.))
         .on_layout(move |b: &nsh_core::Bounds<nsh_core::Points>| {
             offset.set(b.size.height.0 * 0.092);
-            #[cfg(windows)]
-            if ui.read(|s| s.preview().is_live())
-                && let Some(node) = host.node()
-            {
-                spawn(async move {
-                    if let Ok(target) = camera::preview_target(
-                        node,
-                        ui.read(|s| s.device_id()),
-                        ui.read(|s| s.preview_format()),
-                    )
-                    .await
-                    {
-                        ui.read(|s| s.resize_preview(target));
-                    }
-                });
-            }
         })
         .child(when(
             move || ui.read(|s| !s.preview().is_live()),
             placeholder,
-        ))
+        ));
+    #[cfg(windows)]
+    let panel = panel.child(live);
+    panel
 }
 
 const PANEL: f32 = 276.;
@@ -122,6 +177,12 @@ const MIN_WIDTH: f32 = PANEL + 2. * PADDING + MIN_BAR;
 
 fn controller(compact: Signal<bool>, style: Signal<u64>) -> impl IntoElement {
     let ui = Ui::new(std::env::args().any(|a| a == "--demo"), style);
+    #[cfg(target_os = "macos")]
+    set_interval(std::time::Duration::from_millis(200), move || {
+        if ui.state.with(|s| s.app.poll_save()) {
+            ui.revision.update(|n| *n += 1);
+        }
+    });
     let host = element_ref();
     super::hotkeys::install(ui, host);
     on_key("mod+,", move |_| super::settings_window::show(ui));
@@ -227,9 +288,32 @@ pub fn App() -> impl IntoElement {
     let open = signal(true);
     let compact = signal(false);
     let current = stored(None::<desktop::WindowRef>);
+    let quit = {
+        desktop::set_quit_mode(QuitMode::Explicit);
+        let root = Owner::current();
+        let pending = signal(false);
+        let quit = move || {
+            if pending.get_untracked() {
+                return;
+            }
+            pending.set(true);
+            #[cfg(target_os = "macos")]
+            if let Some(window) = current.get() {
+                window.close();
+            }
+            root.run(|| {
+                spawn(async {
+                    camera::shutdown().await;
+                    desktop::quit();
+                })
+            });
+        };
+        desktop::on_quit_request(quit);
+        quit
+    };
+
     #[cfg(target_os = "macos")]
     {
-        desktop::set_quit_mode(QuitMode::Explicit);
         let show = move || {
             if let Some(window) = current.get() {
                 compact.set(false);
@@ -252,14 +336,11 @@ pub fn App() -> impl IntoElement {
                     .menu([
                         desktop::MenuItem::new(crate::ui::tr("Show Open360 Link")).on_select(show),
                         desktop::MenuItem::separator(),
-                        desktop::MenuItem::new(crate::ui::tr("Quit Open360 Link"))
-                            .on_select(desktop::quit),
+                        desktop::MenuItem::new(crate::ui::tr("Quit Open360 Link")).on_select(quit),
                     ]),
             )
         });
     }
-    #[cfg(windows)]
-    desktop::set_quit_mode(QuitMode::LastWindowClosed);
     let mut attributes = WindowAttributes::default();
     let mut title_bar = nsh_core::desktop::TitleBarOptions::default();
     title_bar.style = nsh_core::desktop::TitleBarStyle::Hidden;
@@ -276,6 +357,8 @@ pub fn App() -> impl IntoElement {
             if !e.open {
                 compact.set(false);
                 current.replace(None);
+                #[cfg(windows)]
+                quit();
                 #[cfg(target_os = "macos")]
                 dock_visible(false);
             }

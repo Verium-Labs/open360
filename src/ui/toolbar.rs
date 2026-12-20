@@ -155,6 +155,14 @@ fn settings(ui: Ui, host: ElementRef) -> impl IntoElement {
 
 fn flip_button(ui: Ui, on: impl Fn() -> bool + Copy + 'static) -> impl IntoElement {
     checkable(AccessibilityRole::Switch, super::tr("Horizontal Flip"), on)
+        .disabled(move || !ui.read(super::Open360::can_flip))
+        .opacity(move || {
+            if ui.read(super::Open360::can_flip) {
+                1.0f32
+            } else {
+                0.45f32
+            }
+        })
         .w(px(194.))
         .h(px(44.))
         .px(px(16.))
@@ -216,7 +224,26 @@ fn mic_button(ui: Ui, enabled: bool) -> impl IntoElement {
         .accessibility_label(super::tr(label))
         .tooltip(super::buttons::hint(label))
         .on_press(move || ui.update(super::Open360::toggle_mic))
-        .child(icon(path, !enabled))
+        .child({
+            #[cfg(windows)]
+            {
+                view()
+                    .items_center()
+                    .justify_center()
+                    .child(when(
+                        move || ui.read(super::Open360::mic_pending),
+                        || text("…").text_color(rgb(super::palette().muted)),
+                    ))
+                    .child(when(
+                        move || !ui.read(super::Open360::mic_pending),
+                        move || icon(path, !enabled),
+                    ))
+            }
+            #[cfg(target_os = "macos")]
+            {
+                icon(path, !enabled)
+            }
+        })
 }
 
 fn microphone(ui: Ui) -> impl IntoElement {

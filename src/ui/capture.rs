@@ -45,6 +45,14 @@ fn active(ui: Ui) -> impl IntoElement {
             r##"<path d="M6 4h4v16H6zM15 4h4v16h-4z" fill="#afb1b4" stroke="none"/>"##
         };
         button(74.)
+            .disabled(move || !ui.read(Open360::can_pause))
+            .opacity(move || {
+                if ui.read(Open360::can_pause) {
+                    1.0f32
+                } else {
+                    0.45f32
+                }
+            })
             .w(px(74.))
             .h_full()
             .rounded(px(0.))

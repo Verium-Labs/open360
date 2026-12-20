@@ -1,3 +1,6 @@
+pub(crate) use ffi::shutdown;
+#[cfg(windows)]
+pub(crate) use ffi::{Action, PreviewWorker, connect};
 mod clock;
 #[allow(unsafe_code)]
 mod ffi;
@@ -7,8 +10,10 @@ pub(crate) mod tracking;
 pub(crate) use modes::Mode;
 
 use crate::settings::{Availability, COUNT, DEFAULT, NAMES, Values, active, valid};
-pub use ffi::{Camera, PreviewTarget, preview_target};
-pub(crate) use ffi::{MicError, microphones};
+#[cfg(target_os = "macos")]
+pub(crate) use ffi::MicError;
+pub(crate) use ffi::microphones;
+pub use ffi::{Camera, PreviewError, PreviewTarget, preview_target};
 
 impl Camera {
     pub fn read(&self) -> (Values, Availability) {

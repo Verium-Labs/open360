@@ -30,16 +30,32 @@ pub(crate) struct Open360 {
     v: Values,
     base: Values,
     ok: Availability,
+    #[cfg(windows)]
+    closing: bool,
+    #[cfg(windows)]
+    stop_requested: bool,
+    #[cfg(windows)]
+    retry_device: u32,
+    #[cfg(windows)]
+    selecting: bool,
     preview: Preview,
     preview_format: (u32, u32),
     mirrored: bool,
+    #[cfg(target_os = "macos")]
+    saving: Option<(std::sync::mpsc::Receiver<bool>, std::time::Instant)>,
     mic_enabled: bool,
+    #[cfg(windows)]
+    mic_dirty: bool,
+    #[cfg(windows)]
+    mic_pending: bool,
     panel: Option<Panel>,
     presets: Vec<Preset>,
     selected: Option<usize>,
     edit: Option<String>,
     remove: bool,
     drag: Option<usize>,
+    #[cfg(windows)]
+    revisions: readback::Revisions,
     generation: u64,
     pub(crate) status: String,
     demo: bool,
@@ -91,16 +107,32 @@ impl Open360 {
             v: DEFAULT,
             base: DEFAULT,
             ok: [demo; COUNT],
+            #[cfg(windows)]
+            closing: false,
+            #[cfg(windows)]
+            stop_requested: false,
+            #[cfg(windows)]
+            retry_device: 0,
+            #[cfg(windows)]
+            selecting: false,
             preview: Preview::Closed,
             preview_format: (1080, 30),
             panel: Some(Panel::Framing),
             mirrored: false,
+            #[cfg(target_os = "macos")]
+            saving: None,
             mic_enabled: false,
+            #[cfg(windows)]
+            mic_dirty: false,
+            #[cfg(windows)]
+            mic_pending: false,
             presets: presets.unwrap_or_default(),
             selected: None,
             edit: None,
             remove: false,
             drag: None,
+            #[cfg(windows)]
+            revisions: Default::default(),
             generation: 0,
             status: "Select Connect to read camera controls".into(),
             demo,
@@ -131,12 +163,23 @@ impl Open360 {
 
     /// Keep a working session if a stored slot points to an unplugged Link.
     /// The caller resumes a previously live preview after a successful switch.
-    pub(crate) fn select_device(&mut self, id: u32) -> bool {
-        if self.demo || self.preview == Preview::Opening || self.switching.is_some() {
+    fn can_select_device(&mut self) -> bool {
+        if self.preview_busy()
+            || self.demo
+            || self.preview == Preview::Opening
+            || self.switching.is_some()
+        {
             return false;
         }
         if self.recording() {
             self.status = "Stop recording before switching cameras".into();
+            return false;
+        }
+        true
+    }
+    #[cfg(target_os = "macos")]
+    pub(crate) fn select_device(&mut self, id: u32) -> bool {
+        if !self.can_select_device() {
             return false;
         }
         if id != 0 && id == self.device_id() {
@@ -155,6 +198,10 @@ impl Open360 {
     }
 
     pub(crate) fn change_tracking(&mut self, change: Change) -> bool {
+        #[cfg(windows)]
+        {
+            self.revisions.tracking += 1;
+        }
         (self.demo || self.cam.is_some()) && self.tracking.apply(self.cam.as_ref(), change)
     }
 
@@ -173,13 +220,19 @@ impl Open360 {
             } else {
                 "Some controls unavailable"
             }
-            .into()
+            .into();
+            #[cfg(windows)]
+            self.recover_controls();
         } else {
             self.ok = [false; COUNT];
             self.status = "Connect your original Insta360 Link".into()
         }
     }
     fn sync_position(&mut self) {
+        #[cfg(windows)]
+        {
+            self.revisions.position += 1;
+        }
         if let Some(c) = &self.cam {
             let (v, ok) = c.read();
             for i in 0..3 {
@@ -215,5 +268,89 @@ impl Open360 {
                 )
             }
         }
+    }
+}
+
+#[cfg(windows)]
+pub(crate) struct Connection {
+    camera: Camera,
+    mode: Option<crate::camera::Mode>,
+    framing: Option<u8>,
+    tracking: Tracking,
+    values: Values,
+    available: Availability,
+}
+#[cfg(windows)]
+impl Open360 {
+    pub(crate) fn retry_device(&self) -> u32 {
+        self.retry_device
+    }
+    pub(crate) fn begin_selection(&mut self) -> Option<u32> {
+        if self.selecting || !self.can_select_device() {
+            return None;
+        }
+        self.selecting = true;
+        Some(self.device_id())
+    }
+    pub(crate) fn finish_selection(
+        &mut self,
+        previous: u32,
+        result: Result<Option<Connection>, crate::camera::PreviewError>,
+    ) -> bool {
+        self.selecting = false;
+        if previous != self.device_id() || !self.can_select_device() {
+            return false;
+        }
+        match result {
+            Ok(Some(connection)) => {
+                let resume = self.preview.is_live();
+                self.preview = Preview::Closed;
+                self.install_connection(connection);
+                resume
+            }
+            Ok(None) => {
+                self.refresh();
+                false
+            }
+            Err(_) => {
+                self.status = "Camera unavailable".into();
+                false
+            }
+        }
+    }
+    pub(crate) fn read_connection(camera: Camera) -> Connection {
+        let mode = camera.mode();
+        let framing = camera.framing();
+        let tracking = Tracking::read(&camera);
+        let (values, available) = camera.read();
+        Connection {
+            camera,
+            mode,
+            framing,
+            tracking,
+            values,
+            available,
+        }
+    }
+    pub(crate) fn install_connection(&mut self, c: Connection) {
+        self.generation += 1;
+        self.selected = None;
+        self.stop_input();
+        self.cancel();
+        self.retry_device = c.camera.id;
+        self.cam = Some(c.camera);
+        self.mode = c.mode;
+        self.framing = c.framing;
+        self.tracking = c.tracking;
+        self.v = c.values;
+        self.base = c.values;
+        self.ok = c.available;
+        self.recover_controls();
+        self.status = if self.ok.iter().all(|x| *x) {
+            "Connected"
+        } else {
+            "Some controls unavailable"
+        }
+        .into();
     }
 }
