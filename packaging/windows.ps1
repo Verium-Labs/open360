@@ -19,9 +19,17 @@ try {
     $dist = (New-Item -ItemType Directory -Force -Path dist).FullName
     $binary = Join-Path $dist 'Open360 Link.exe'
     Copy-Item (Join-Path $metadata.target_directory "$target\release\open360.exe") $binary
-    & $compiler "/DAppVersion=$version" "/DNumericVersion=$numericVersion" "/DBinary=$binary" "/O$dist" "$PSScriptRoot\installer.iss"
+    $files = @($binary)
+    $defines = @()
+    if ($env:OPEN360_SDK) {
+        $defines += "/DUpdaterDir=$dist"
+        Copy-Item "$env:OPEN360_SDK/x64/Release/WinSparkle.dll" $dist
+        Get-Content "$env:OPEN360_SDK/COPYING", "$env:OPEN360_SDK/COPYING.expat" | Set-Content "$dist/WinSparkle-LICENSE.txt"
+        $files += "$dist/WinSparkle.dll", "$dist/WinSparkle-LICENSE.txt"
+    }
+    & $compiler @defines "/DAppVersion=$version" "/DNumericVersion=$numericVersion" "/DBinary=$binary" "/O$dist" "$PSScriptRoot\installer.iss"
     if ($LASTEXITCODE) { throw 'Inno Setup compilation failed.' }
-    Compress-Archive -LiteralPath $binary -DestinationPath "$dist\Open360-Link-$version-Windows-x64-Portable.zip" -Force
+    Compress-Archive -LiteralPath $files -Force -DestinationPath "$dist\Open360-Link-$version-Windows-x64-Portable.zip"
 } finally {
     Pop-Location
 }

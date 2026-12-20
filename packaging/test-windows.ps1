@@ -1,6 +1,6 @@
-# Exercise the installer only on a disposable GitHub-hosted Windows runner.
+# Exercise the installer only on a disposable Windows CI runner.
 $ErrorActionPreference = 'Stop'
-if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Requires a hosted runner.' }
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:OPEN360_DISPOSABLE -ne '1') { throw 'Requires a disposable CI runner.' }
 $setup = (Get-Item 'dist\*-Setup.exe').FullName
 $app = "$env:LOCALAPPDATA\Programs\Open360 Link"
 $data = "$env:APPDATA\Open360 Link"
@@ -18,6 +18,9 @@ $hash = (Get-FileHash 'dist\Open360 Link.exe').Hash
 Expand-Archive -Path 'dist\*-Portable.zip' -DestinationPath "$env:RUNNER_TEMP\portable"
 if ((Get-FileHash "$env:RUNNER_TEMP\portable\Open360 Link.exe").Hash -ne $hash) { throw 'ZIP content mismatch.' }
 Invoke-Setup $setup
+foreach ($dir in @($app, "$env:RUNNER_TEMP\portable")) {
+    if ((Get-FileHash "$dir\WinSparkle.dll").Hash -ne (Get-FileHash 'dist\WinSparkle.dll').Hash) { throw 'Updater DLL mismatch.' }
+}
 if ((Get-FileHash "$app\Open360 Link.exe").Hash -ne $hash) { throw 'Installer content mismatch.' }
 if (!(Test-Path $menu) -or !(Test-Path $registration) -or (Test-Path $desktop)) { throw 'Unexpected installation defaults.' }
 

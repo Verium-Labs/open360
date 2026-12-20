@@ -25,9 +25,21 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 [Files]
 Source: "{#Binary}"; DestDir: "{app}"; DestName: "{#AppExe}"; Flags: ignoreversion
 
+#ifdef UpdaterDir
+Source: "{#UpdaterDir}\WinSparkle.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#UpdaterDir}\WinSparkle-LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
+#endif
+
 [Icons]
 Name: "{userprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
 Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExe}"; Flags: nowait skipifnotsilent; Check: IsUpdate
+
+[Code]
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:OPEN360UPDATE|0}') = '1';
+end;

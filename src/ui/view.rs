@@ -177,6 +177,11 @@ const MIN_WIDTH: f32 = PANEL + 2. * PADDING + MIN_BAR;
 
 fn controller(compact: Signal<bool>, style: Signal<u64>) -> impl IntoElement {
     let ui = Ui::new(std::env::args().any(|a| a == "--demo"), style);
+    #[cfg(updater)]
+    effect(move || {
+        // Keep the reservation through pause, async stop and file finalization.
+        crate::updates::recording(ui.read(|app| app.recording() || app.preview_busy()));
+    });
     #[cfg(target_os = "macos")]
     set_interval(std::time::Duration::from_millis(200), move || {
         if ui.state.with(|s| s.app.poll_save()) {
@@ -312,6 +317,8 @@ pub fn App() -> impl IntoElement {
         quit
     };
 
+    #[cfg(updater)]
+    crate::updates::start(quit);
     #[cfg(target_os = "macos")]
     {
         let show = move || {
@@ -355,6 +362,8 @@ pub fn App() -> impl IntoElement {
         .open(open)
         .on_open_change(move |e| {
             if !e.open {
+                #[cfg(updater)]
+                crate::updates::recording(false);
                 compact.set(false);
                 current.replace(None);
                 #[cfg(windows)]

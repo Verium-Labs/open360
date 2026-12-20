@@ -56,7 +56,7 @@ impl Open360 {
     pub(crate) fn live_image(&self) -> Option<nsh_core::element::ImageSrc> {
         self.cam.as_ref()?.live_image()
     }
-    pub(super) fn preview_busy(&self) -> bool {
+    pub(crate) fn preview_busy(&self) -> bool {
         #[cfg(windows)]
         return self.closing || self.cam.as_ref().is_some_and(camera::Camera::busy);
         #[cfg(target_os = "macos")]
@@ -457,6 +457,15 @@ impl Open360 {
         .into();
     }
     pub(crate) fn toggle_recording(&mut self) {
+        // Reserve the recorder before dispatching Start to the camera worker.
+        #[cfg(updater)]
+        if !self.recording()
+            && !self.preview_busy()
+            && self.preview.is_live()
+            && !crate::updates::recording(true)
+        {
+            return;
+        }
         let Some(camera) = self.cam.as_ref().filter(|_| self.preview.is_live()) else {
             self.status = "Start preview first".into();
             return;
