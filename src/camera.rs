@@ -1,11 +1,14 @@
+mod clock;
 #[allow(unsafe_code)]
 mod ffi;
 mod modes;
 mod registers;
+pub(crate) mod tracking;
 pub(crate) use modes::Mode;
 
 use crate::settings::{Availability, COUNT, DEFAULT, NAMES, Values, active, valid};
 pub use ffi::{Camera, PreviewTarget, preview_target};
+pub(crate) use ffi::{MicError, microphones};
 
 impl Camera {
     pub fn read(&self) -> (Values, Availability) {

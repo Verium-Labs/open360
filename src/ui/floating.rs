@@ -14,8 +14,9 @@ const WIDTH: f32 = 770.;
 const RESET: &str = "M4 4v5h5M4 9a8.5 8.5 0 1 1 0 6";
 
 fn icon(path: &str, size: f32) -> impl IntoElement {
+    let tint = super::palette().muted;
     let markup = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#c7c9cb" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="{path}"/></svg>"##
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#{tint:06x}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="{path}"/></svg>"##
     );
     svg(ImageSrc::svg_markup(&markup)).size(px(size))
 }
@@ -25,7 +26,7 @@ fn action(label: &'static str, path: &str, size: f32) -> nsh_base::ButtonElement
         .size(px(size))
         .items_center()
         .justify_center()
-        .accessibility_label(label)
+        .accessibility_label(crate::ui::tr(label))
         .tooltip(hint(label))
         .child(icon(path, if size < 40. { 16. } else { 24. }))
 }
@@ -54,7 +55,10 @@ pub fn window(ui: Ui, compact: Signal<bool>) -> impl IntoElement {
     };
     let mut bar = desktop::window()
         .id("toolbar")
-        .title("Open360 Link Toolbar")
+        .title(move || {
+            ui.style.get();
+            crate::ui::tr("Open360 Link Toolbar")
+        })
         .attributes(attributes)
         .default_size(nsh_core::Size::new(px(width), px(64.)))
         .open(compact);
@@ -77,85 +81,94 @@ pub fn window(ui: Ui, compact: Signal<bool>) -> impl IntoElement {
         }
     })
     .content(move || {
+        super::hotkeys::local(ui);
         let main = main.clone();
-        let restore = move || {
-            ui.update(|s| s.stop_input());
-            compact.set(false);
-            main.focus();
-        };
-        let win = desktop::current_window();
-        win.on_focus_change(move |focused| {
-            if !focused {
-                ui.update(|s| s.stop_input())
-            }
-        });
-        let drag = win.clone();
-        let key = win.clone();
-        on_key("mod+w", move |_| key.close());
-        view()
-            .flex_row()
-            .items_center()
-            // Leave clicks to the buttons until the pointer moves beyond click slop.
-            .claim_touches(TouchClaim::on_move().capture().ask(|r: &ClaimRequest| {
-                let d = r.event.gesture.delta;
-                if d.x.0.hypot(d.y.0) > 4. {
-                    r.claim();
+        ui.styled(move || {
+            let main = main.clone();
+            let restore = move || {
+                ui.update(|s| s.stop_input());
+                compact.set(false);
+                main.focus();
+            };
+            let win = desktop::current_window();
+            win.on_focus_change(move |focused| {
+                if !focused {
+                    ui.update(|s| s.stop_input())
                 }
-            }))
-            .keep_touches(true)
-            .on_responder_move(move |e: &ResponderEvent| {
-                if let Some(state) = drag.state() {
-                    let p = state.bounds.origin;
-                    let delta = e.gesture.delta;
-                    drag.set_bounds(nsh_core::desktop::WindowFrame {
-                        x: Some(p.x + delta.x),
-                        y: Some(p.y + delta.y),
-                        ..Default::default()
-                    });
-                }
-            })
-            .size_full()
-            .rounded(px(13.))
-            .overflow_hidden()
-            .bg(rgb(0x171a1d))
-            .child(
-                view()
-                    .bg(rgb(0x0e1114))
-                    .child(
-                        action("Close", "M5 5l14 14M19 5L5 19", 32.).on_press(move || win.close()),
-                    )
-                    .child(action("Show controller", RESTORE, 32.).on_press(restore)),
-            )
-            .child(framing(ui))
-            .child(divider())
-            .child(when(
-                move || ui.read(|s| !s.presets().is_empty()),
-                move || presets(ui),
-            ))
-            .child(when(move || ui.read(|s| !s.presets().is_empty()), divider))
-            .child(
-                view()
-                    .w(px(208.))
-                    .items_center()
-                    .child(modes::mode_row(ui, true)),
-            )
-            .child(divider())
-            .child(
-                view()
-                    .w(px(160.))
-                    .flex_row()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(8.))
-                    .child(unavailable("Gesture control unavailable", HAND))
-                    .child(unavailable("Remote control unavailable", REMOTE))
-                    .child(color(ui)),
-            )
+            });
+            let drag = win.clone();
+            let key = win.clone();
+            on_key("mod+w", move |_| key.close());
+            view()
+                .direction(super::style::direction())
+                .flex_row()
+                .items_center()
+                // Leave clicks to the buttons until the pointer moves beyond click slop.
+                .claim_touches(TouchClaim::on_move().capture().ask(|r: &ClaimRequest| {
+                    let d = r.event.gesture.delta;
+                    if d.x.0.hypot(d.y.0) > 4. {
+                        r.claim();
+                    }
+                }))
+                .keep_touches(true)
+                .on_responder_move(move |e: &ResponderEvent| {
+                    if let Some(state) = drag.state() {
+                        let p = state.bounds.origin;
+                        let delta = e.gesture.delta;
+                        drag.set_bounds(nsh_core::desktop::WindowFrame {
+                            x: Some(p.x + delta.x),
+                            y: Some(p.y + delta.y),
+                            ..Default::default()
+                        });
+                    }
+                })
+                .size_full()
+                .rounded(px(13.))
+                .overflow_hidden()
+                .bg(rgb(crate::ui::palette().background))
+                .child(
+                    view()
+                        .bg(rgb(crate::ui::palette().background))
+                        .child(
+                            action("Close", "M5 5l14 14M19 5L5 19", 32.)
+                                .on_press(move || win.close()),
+                        )
+                        .child(action("Show controller", RESTORE, 32.).on_press(restore)),
+                )
+                .child(framing(ui))
+                .child(divider())
+                .child(when(
+                    move || ui.read(|s| !s.presets().is_empty()),
+                    move || presets(ui),
+                ))
+                .child(when(move || ui.read(|s| !s.presets().is_empty()), divider))
+                .child(
+                    view()
+                        .w(px(208.))
+                        .items_center()
+                        .child(modes::mode_row(ui, true)),
+                )
+                .child(divider())
+                .child(
+                    view()
+                        .w(px(160.))
+                        .flex_row()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(8.))
+                        .child(unavailable("Gesture control unavailable", HAND))
+                        .child(unavailable("Remote control unavailable", REMOTE))
+                        .child(color(ui)),
+                )
+        })
     })
 }
 
 fn divider() -> impl IntoElement {
-    view().w(px(1.)).h(px(32.)).bg(rgb(0x2a2d30))
+    view()
+        .w(px(1.))
+        .h(px(32.))
+        .bg(rgb(crate::ui::palette().control))
 }
 
 fn unavailable(label: &'static str, path: &str) -> impl IntoElement {
@@ -229,7 +242,7 @@ fn framing(ui: Ui) -> impl IntoElement {
                         })
                     })
                     .text_size(px(12.))
-                    .text_color(rgb(0xc7c9cb)),
+                    .text_color(rgb(crate::ui::palette().muted)),
                 ),
         )
         .child(zoom(-10))
@@ -260,13 +273,23 @@ fn presets(ui: Ui) -> impl IntoElement {
                         .flex_none()
                         .items_center()
                         .justify_center()
-                        .bg(move || rgb(if selected() { 0x00db84 } else { 0x22272b }))
+                        .bg(move || {
+                            rgb(if selected() {
+                                crate::ui::palette().accent
+                            } else {
+                                crate::ui::palette().panel
+                            })
+                        })
                         .on_press(move || ui.update(|s| s.recall(i)))
-                        .child(
-                            text(format!("{:02}", i + 1))
-                                .text_size(px(13.))
-                                .text_color(move || rgb(if selected() { 0 } else { 0xc7c9cb })),
-                        )
+                        .child(text(format!("{:02}", i + 1)).text_size(px(13.)).text_color(
+                            move || {
+                                rgb(if selected() {
+                                    0
+                                } else {
+                                    crate::ui::palette().muted
+                                })
+                            },
+                        ))
                 },
             ))),
     )
@@ -285,16 +308,19 @@ fn color(ui: Ui) -> impl IntoElement {
                 .justify_center()
                 .focusable(true)
                 .tooltip(hint("Color"))
-                .child(view().flex_row().gap(px(5.)).children(
-                    (0..3).map(|_| view().size(px(5.)).rounded_full().bg(rgb(0xc7c9cb))),
-                )),
+                .child(view().flex_row().gap(px(5.)).children((0..3).map(|_| {
+                    view()
+                        .size(px(5.))
+                        .rounded_full()
+                        .bg(rgb(crate::ui::palette().muted))
+                }))),
         )
         .child(
             view()
                 .w(px(280.))
                 .h(px(560.))
                 .rounded(px(12.))
-                .bg(rgb(0x2b2f32))
+                .bg(rgb(crate::ui::palette().control))
                 .child(
                     view()
                         .h(px(48.))
@@ -303,10 +329,10 @@ fn color(ui: Ui) -> impl IntoElement {
                         .items_center()
                         .justify_between()
                         .child(
-                            text("Color")
+                            text(crate::ui::tr("Color"))
                                 .text_size(px(14.))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(0xffffff)),
+                                .text_color(rgb(crate::ui::palette().text)),
                         )
                         .child(
                             action("Reset color", RESET, 28.)

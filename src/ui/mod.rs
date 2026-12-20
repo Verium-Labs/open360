@@ -1,8 +1,15 @@
 mod buttons;
+mod settings_window;
+mod style;
+use crate::i18n::tr;
+use style::palette;
+mod camera_settings;
+mod capture;
 mod controls;
 mod device;
 mod floating;
 mod gimbal;
+pub(crate) mod hotkeys;
 mod modes;
 mod photos;
 mod scenes;
@@ -30,9 +37,13 @@ struct Ui {
     state: Stored<WindowState>,
     revision: Signal<u64>,
     owner: Owner,
+    hotkeys: hotkeys::Runtime,
+    style: Signal<u64>,
+    settings_open: Signal<bool>,
+    settings_window: Stored<Option<nsh_core::element::desktop::WindowRef>>,
 }
 impl Ui {
-    fn new(demo: bool) -> Self {
+    fn new(demo: bool, style: Signal<u64>) -> Self {
         let app = Open360::new(demo);
         Self {
             state: stored(WindowState {
@@ -41,7 +52,22 @@ impl Ui {
             }),
             revision: signal(0),
             owner: Owner::current(),
+            hotkeys: hotkeys::Runtime::new(),
+            style,
+            settings_open: signal(false),
+            settings_window: stored(None),
         }
+    }
+    // Rebuild presentation only, keeping the native camera host and session alive.
+    fn styled<E: nsh_core::element::IntoElement>(
+        self,
+        render: impl Fn() -> E + 'static,
+    ) -> impl nsh_core::element::IntoElement {
+        nsh_core::element::dynamic(move || {
+            self.style.get();
+            nsh_core::element::dark();
+            nsh_core::element::untracked(&render)
+        })
     }
     fn read<T>(self, f: impl FnOnce(&Open360) -> T) -> T {
         self.revision.get();

@@ -7,12 +7,6 @@ use nsh_core::{
     prelude::*,
 };
 
-const MINT: u32 = 0x00e897;
-const MUTED: u32 = 0x878a8e;
-const LIGHT: u32 = 0xffffff;
-const SURFACE: u32 = 0x36393c;
-const RED: u32 = 0xff9898;
-
 fn menu(ui: Ui, i: usize) {
     let (connected, live, photo) = ui.read(|s| {
         (
@@ -22,15 +16,15 @@ fn menu(ui: Ui, i: usize) {
         )
     });
     let mut items = vec![
-        MenuItem::new("Apply preset")
+        MenuItem::new(crate::ui::tr("Apply preset"))
             .disabled(!connected)
             .on_select(move || ui.update(|s| s.recall(i))),
-        MenuItem::new("Rename").on_select(move || ui.update(|s| s.rename(i))),
-        MenuItem::new("Update from camera")
+        MenuItem::new(crate::ui::tr("Rename")).on_select(move || ui.update(|s| s.rename(i))),
+        MenuItem::new(crate::ui::tr("Update from camera"))
             .disabled(!connected)
             .on_select(move || ui.update(|s| s.update_camera(i))),
         MenuItem::separator(),
-        MenuItem::new("Use preview frame")
+        MenuItem::new(crate::ui::tr("Use preview frame"))
             .disabled(!live)
             .on_select(move || {
                 ui.update(|s| {
@@ -41,16 +35,19 @@ fn menu(ui: Ui, i: usize) {
                     }
                 })
             }),
-        MenuItem::new("Choose image").on_select(move || photos::choose(ui, i)),
+        MenuItem::new(crate::ui::tr("Choose image")).on_select(move || photos::choose(ui, i)),
     ];
     if photo {
         items.push(
-            MenuItem::new("Remove image").on_select(move || ui.update(|s| s.assign(i, None))),
+            MenuItem::new(crate::ui::tr("Remove image"))
+                .on_select(move || ui.update(|s| s.assign(i, None))),
         );
     }
     items.push(MenuItem::separator());
-    items
-        .push(MenuItem::new("Delete preset").on_select(move || ui.update(|s| s.request_delete(i))));
+    items.push(
+        MenuItem::new(crate::ui::tr("Delete preset"))
+            .on_select(move || ui.update(|s| s.request_delete(i))),
+    );
     drop(popup_menu(items));
 }
 
@@ -61,9 +58,13 @@ fn action(label: &'static str, color: u32, callback: impl Fn() + 'static) -> imp
         .rounded(px(7.))
         .justify_center()
         .items_center()
-        .bg(rgb(SURFACE))
+        .bg(rgb(crate::ui::palette().selected))
         .on_press(callback)
-        .child(text(label).text_color(rgb(color)).text_size(px(13.)))
+        .child(
+            text(crate::ui::tr(label))
+                .text_color(rgb(color))
+                .text_size(px(13.)),
+        )
 }
 
 fn edit(ui: Ui) -> impl IntoElement {
@@ -74,11 +75,11 @@ fn edit(ui: Ui) -> impl IntoElement {
                 .w_full()
                 .h(px(34.))
                 .px(px(10.))
-                .bg(rgb(SURFACE))
+                .bg(rgb(crate::ui::palette().selected))
                 .rounded(px(7.))
                 .text_size(px(14.))
-                .text_color(rgb(LIGHT))
-                .placeholder("Preset name…")
+                .text_color(rgb(crate::ui::palette().text))
+                .placeholder(crate::ui::tr("Preset name…"))
                 .auto_focus(true)
                 .max_length(MAX_NAME_CHARS as u32)
                 .value(move || ui.read(|s| s.editing_name().unwrap_or_default().to_owned()))
@@ -89,8 +90,12 @@ fn edit(ui: Ui) -> impl IntoElement {
             view()
                 .flex_row()
                 .gap(px(8.))
-                .child(action("Save", MINT, move || ui.update(Open360::save)))
-                .child(action("Cancel", LIGHT, move || ui.update(Open360::cancel))),
+                .child(action("Save", crate::ui::palette().accent, move || {
+                    ui.update(Open360::save)
+                }))
+                .child(action("Cancel", crate::ui::palette().text, move || {
+                    ui.update(Open360::cancel)
+                })),
         )
 }
 
@@ -99,11 +104,17 @@ fn tile(ui: Ui, i: usize) -> impl IntoElement {
     let thumb = move || ui.thumbnail(i);
     let thumbnail = view()
         .size(px(49.))
-        .bg(rgb(0x173b38))
+        .bg(rgb(crate::ui::palette().tinted))
         .rounded(px(10.))
         .overflow_hidden()
         .border_1()
-        .border_color(move || rgb(if selected() { MINT } else { 0x30504e }))
+        .border_color(move || {
+            rgb(if selected() {
+                crate::ui::palette().accent
+            } else {
+                crate::ui::palette().tinted
+            })
+        })
         .items_center()
         .justify_center()
         .child(when(
@@ -112,7 +123,13 @@ fn tile(ui: Ui, i: usize) -> impl IntoElement {
                 text((i + 1).to_string())
                     .text_size(px(23.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(move || rgb(if selected() { MINT } else { 0xbce0d9 }))
+                    .text_color(move || {
+                        rgb(if selected() {
+                            crate::ui::palette().accent
+                        } else {
+                            crate::ui::palette().muted
+                        })
+                    })
             },
         ))
         .child(when(
@@ -136,11 +153,23 @@ fn tile(ui: Ui, i: usize) -> impl IntoElement {
                 ui.read(|s| {
                     s.presets()
                         .get(i)
-                        .map(|p| p.name.clone())
+                        .map(|p| {
+                            if s.demo() && matches!(p.name.as_str(), "Stand" | "Meeting") {
+                                crate::ui::tr(&p.name)
+                            } else {
+                                p.name.clone()
+                            }
+                        })
                         .unwrap_or_default()
                 })
             })
-            .text_color(move || rgb(if selected() { LIGHT } else { MUTED }))
+            .text_color(move || {
+                rgb(if selected() {
+                    crate::ui::palette().text
+                } else {
+                    crate::ui::palette().subtle
+                })
+            })
             .text_size(px(12.))
             .truncate()
             .text_center()
@@ -159,22 +188,26 @@ pub fn scenes(ui: Ui) -> impl IntoElement {
         .h(px(24.))
         .gap(px(5.))
         .child(
-            text("Scene presets")
+            text(crate::ui::tr("Scene presets"))
                 .text_size(px(14.))
-                .text_color(rgb(LIGHT)),
+                .text_color(rgb(crate::ui::palette().text)),
         )
         .child(
             button(11.)
                 .size(px(11.))
                 .rounded_full()
                 .border_1()
-                .border_color(rgb(0x9ba5ad))
+                .border_color(rgb(crate::ui::palette().subtle))
                 .items_center()
                 .justify_center()
-                .accessibility_label("Scene preset help")
+                .accessibility_label(crate::ui::tr("Scene preset help"))
                 .tooltip(super::buttons::hint(help))
                 .on_press(move || ui.update(|s| s.status = help.into()))
-                .child(text("?").text_size(px(9.)).text_color(rgb(0xb9c0c6))),
+                .child(
+                    text("?")
+                        .text_size(px(9.))
+                        .text_color(rgb(crate::ui::palette().muted)),
+                ),
         )
         .child(view().flex_1())
         .child(when(normal, move || {
@@ -182,11 +215,22 @@ pub fn scenes(ui: Ui) -> impl IntoElement {
                 .size(px(20.))
                 .items_center()
                 .justify_center()
-                .accessibility_label("Add scene")
+                .accessibility_label(crate::ui::tr("Add scene"))
                 .tooltip(super::buttons::hint("Add scene"))
                 .on_press(move || ui.update(Open360::start_new))
-                .child(view().w(px(13.)).h(px(1.)).bg(rgb(MUTED)))
-                .child(view().absolute().h(px(13.)).w(px(1.)).bg(rgb(MUTED)))
+                .child(
+                    view()
+                        .w(px(13.))
+                        .h(px(1.))
+                        .bg(rgb(crate::ui::palette().subtle)),
+                )
+                .child(
+                    view()
+                        .absolute()
+                        .h(px(13.))
+                        .w(px(1.))
+                        .bg(rgb(crate::ui::palette().subtle)),
+                )
         }));
     let confirm = move || {
         view()
@@ -194,26 +238,30 @@ pub fn scenes(ui: Ui) -> impl IntoElement {
             .child(
                 text(move || {
                     ui.read(|s| {
-                        format!(
-                            "Delete “{}”?",
+                        crate::ui::tr("Delete “{}”?").replace(
+                            "{}",
                             s.selected()
                                 .and_then(|i| s.presets().get(i))
                                 .map(|p| p.name.as_str())
-                                .unwrap_or_default()
+                                .unwrap_or_default(),
                         )
                     })
                 })
                 .truncate()
-                .text_color(rgb(LIGHT)),
+                .text_color(rgb(crate::ui::palette().text)),
             )
             .child(
                 view()
                     .flex_row()
                     .gap(px(8.))
-                    .child(action("Confirm delete", RED, move || {
-                        ui.update(Open360::delete_selected)
-                    }))
-                    .child(action("Cancel", LIGHT, move || ui.update(Open360::cancel))),
+                    .child(action(
+                        "Confirm delete",
+                        crate::ui::palette().danger,
+                        move || ui.update(Open360::delete_selected),
+                    ))
+                    .child(action("Cancel", crate::ui::palette().text, move || {
+                        ui.update(Open360::cancel)
+                    })),
             )
     };
     let tiles = move || {
@@ -228,9 +276,9 @@ pub fn scenes(ui: Ui) -> impl IntoElement {
     view()
         .flex_none()
         .h(px(154.))
-        .bg(rgb(0x222528))
+        .bg(rgb(crate::ui::palette().panel))
         .border_b_1()
-        .border_b_color(rgb(0x333638))
+        .border_b_color(rgb(crate::ui::palette().selected))
         .pt(px(24.))
         .gap(px(10.))
         .child(view().px(px(24.)).child(heading))
@@ -239,9 +287,9 @@ pub fn scenes(ui: Ui) -> impl IntoElement {
         .child(when(
             move || !editing() && !removing() && ui.read(|s| s.presets().is_empty()),
             || {
-                text("Use + to save this view and image.")
+                text(crate::ui::tr("Use + to save this view and image."))
                     .mx(px(24.))
-                    .text_color(rgb(MUTED))
+                    .text_color(rgb(crate::ui::palette().subtle))
                     .text_size(px(13.))
             },
         ))

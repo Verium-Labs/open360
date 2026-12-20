@@ -4,15 +4,22 @@ use nsh_base::popover;
 use nsh_core::{element::ImageSrc, prelude::*};
 
 fn icon(path: &str, muted: bool) -> impl IntoElement {
-    let tint = if muted { "#ff2828" } else { "#c7c9cb" };
+    let tint = if muted {
+        super::palette().recording
+    } else {
+        super::palette().muted
+    };
     let markup = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{tint}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="{path}"/></svg>"#
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#{tint:06x}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="{path}"/></svg>"##
     );
     svg(ImageSrc::svg_markup(&markup)).size(px(16.))
 }
 
 fn divider() -> impl IntoElement {
-    view().w(px(1.)).h(px(12.)).bg(rgb(0x36393c))
+    view()
+        .w(px(1.))
+        .h(px(12.))
+        .bg(rgb(crate::ui::palette().selected))
 }
 
 fn arrow() -> impl IntoElement {
@@ -48,12 +55,12 @@ fn settings(ui: Ui) -> impl IntoElement {
                 .items_center()
                 .justify_between()
                 .rounded(px(12.))
-                .bg(rgb(0x36393c))
+                .bg(rgb(crate::ui::palette().selected))
                 .on_press(move || ui.update(|s| s.flip()))
                 .child(
-                    text("Horizontal Flip")
+                    text(crate::ui::tr("Horizontal Flip"))
                         .text_size(px(13.))
-                        .text_color(rgb(0xffffff)),
+                        .text_color(rgb(crate::ui::palette().text)),
                 )
                 .child(
                     view()
@@ -61,8 +68,20 @@ fn settings(ui: Ui) -> impl IntoElement {
                         .h(px(18.))
                         .rounded_full()
                         .bg_linear_to_r()
-                        .gradient_from(move || rgb(if on() { 0x02dfbc } else { 0x525558 }))
-                        .gradient_to(move || rgb(if on() { 0x23e66a } else { 0x525558 }))
+                        .gradient_from(move || {
+                            rgb(if on() {
+                                crate::ui::palette().accent_start
+                            } else {
+                                crate::ui::palette().border
+                            })
+                        })
+                        .gradient_to(move || {
+                            rgb(if on() {
+                                crate::ui::palette().accent_end
+                            } else {
+                                crate::ui::palette().border
+                            })
+                        })
                         .child(
                             view()
                                 .absolute()
@@ -70,32 +89,83 @@ fn settings(ui: Ui) -> impl IntoElement {
                                 .left(move || px(if on() { 16. } else { 2. }))
                                 .size(px(14.))
                                 .rounded_full()
-                                .bg(rgb(0xffffff)),
+                                .bg(rgb(crate::ui::palette().text)),
                         ),
                 ),
+        )
+}
+
+fn choose_microphone(ui: Ui) {
+    use nsh_core::element::desktop::{MenuItem, popup_menu};
+    let selected = crate::preferences::get().microphone;
+    let devices = crate::camera::microphones();
+    let mut items = vec![
+        MenuItem::new(super::tr("System default"))
+            .checked(selected.is_empty())
+            .on_select(move || ui.update(|s| s.select_mic(String::new()))),
+    ];
+    if !devices.is_empty() {
+        items.push(MenuItem::separator());
+    }
+    for (id, name) in devices {
+        items.push(
+            MenuItem::new(name)
+                .checked(id == selected)
+                .on_select(move || ui.update(|s| s.select_mic(id.clone()))),
+        );
+    }
+    drop(popup_menu(items));
+}
+
+fn mic_button(ui: Ui, enabled: bool) -> impl IntoElement {
+    let (label, path) = if enabled {
+        (
+            "Mute microphone",
+            "M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v4m-3 0h6",
+        )
+    } else {
+        (
+            "Unmute microphone",
+            "M3 3l18 18M9 4a3 3 0 0 1 6 2v5M9 9v2a3 3 0 0 0 4 3M5 11a7 7 0 0 0 11 6M19 11l-.5 2M12 18v4m-3 0h6",
+        )
+    };
+    button(35.)
+        .w(px(35.))
+        .h_full()
+        .items_center()
+        .justify_center()
+        .accessibility_label(super::tr(label))
+        .tooltip(super::buttons::hint(label))
+        .on_press(move || ui.update(super::Open360::toggle_mic))
+        .child(icon(path, !enabled))
+}
+
+fn microphone(ui: Ui) -> impl IntoElement {
+    let enabled = move || ui.read(super::Open360::mic_enabled);
+    view()
+        .w(px(62.))
+        .h(px(36.))
+        .rounded(px(10.))
+        .bg(rgb(super::palette().panel))
+        .flex_row()
+        .items_center()
+        .child(when(enabled, move || mic_button(ui, true)))
+        .child(when(move || !enabled(), move || mic_button(ui, false)))
+        .child(divider())
+        .child(
+            button(26.)
+                .w(px(26.))
+                .h_full()
+                .accessibility_label(super::tr("Choose microphone"))
+                .tooltip(super::buttons::hint("Choose microphone"))
+                .on_press(move || choose_microphone(ui))
+                .child(arrow()),
         )
 }
 
 pub const WIDTH: f32 = 199.;
 
 pub fn camera_buttons(ui: Ui, host: ElementRef) -> impl IntoElement {
-    let muted_mic = "M4 4l16 16M9 4a4 4 0 0 1 7 2v5M8 8v3a4 4 0 0 0 6 3M5 11a7 7 0 0 0 11 6M19 11l-.5 2M12 18v4m-3 0h6";
-    let mic = view()
-        .w(px(62.))
-        .h(px(36.))
-        .rounded(px(10.))
-        .bg(rgb(0x24282b))
-        .flex_row()
-        .items_center()
-        .pointer_events(PointerEvents::None)
-        .child(
-            view()
-                .w(px(35.))
-                .items_center()
-                .child(icon(muted_mic, true)),
-        )
-        .child(divider())
-        .child(arrow());
     let camera = view()
         .size(px(36.))
         .items_center()
@@ -123,13 +193,13 @@ pub fn camera_buttons(ui: Ui, host: ElementRef) -> impl IntoElement {
         .h(px(36.))
         .flex_row()
         .gap(px(8.))
-        .child(mic)
+        .child(microphone(ui))
         .child(
             view()
                 .w(px(129.))
                 .h(px(36.))
                 .rounded(px(10.))
-                .bg(rgb(0x24282b))
+                .bg(rgb(crate::ui::palette().panel))
                 .flex_row()
                 .items_center()
                 .child(
@@ -140,9 +210,9 @@ pub fn camera_buttons(ui: Ui, host: ElementRef) -> impl IntoElement {
                         .accessibility_label(move || {
                             ui.read(|s| {
                                 if s.preview().is_live() {
-                                    Some("Stop preview".into())
+                                    Some(crate::ui::tr("Stop preview").into())
                                 } else {
-                                    Some("Start preview".into())
+                                    Some(crate::ui::tr("Start preview").into())
                                 }
                             })
                         })
@@ -153,14 +223,14 @@ pub fn camera_buttons(ui: Ui, host: ElementRef) -> impl IntoElement {
                             view().w(px(65.)).items_center().child(
                                 text(move || {
                                     ui.read(|s| match s.preview() {
-                                        Preview::Opening => "Opening…".to_string(),
+                                        Preview::Opening => crate::ui::tr("Opening…"),
                                         Preview::Live(Some((_, height))) => format!("{height}p"),
                                         Preview::Closed | Preview::Live(None) => {
-                                            "Preview".to_string()
+                                            crate::ui::tr("Preview")
                                         }
                                     })
                                 })
-                                .text_color(rgb(0xc7c9cb))
+                                .text_color(rgb(crate::ui::palette().muted))
                                 .text_size(px(12.)),
                             ),
                         ),

@@ -6,6 +6,7 @@ mod preview;
 mod readback;
 mod scenes;
 
+use crate::camera::tracking::{Change, Tracking};
 use crate::{
     camera::Camera,
     presets::{self, Preset},
@@ -23,6 +24,7 @@ pub(crate) struct Open360 {
     presets_revision: u64,
     cam: Option<Camera>,
     pub(crate) mode: Option<crate::camera::Mode>,
+    pub(crate) tracking: Tracking,
     pub(crate) framing: Option<u8>,
     switching: Option<crate::camera::Mode>,
     v: Values,
@@ -30,6 +32,7 @@ pub(crate) struct Open360 {
     ok: Availability,
     preview: Preview,
     mirrored: bool,
+    mic_enabled: bool,
     panel: Option<Panel>,
     presets: Vec<Preset>,
     selected: Option<usize>,
@@ -84,6 +87,11 @@ impl Open360 {
             presets_revision: 0,
             cam: None,
             mode: demo.then_some(crate::camera::Mode::Normal),
+            tracking: if demo {
+                Tracking::demo()
+            } else {
+                Tracking::default()
+            },
             framing: demo.then_some(1),
             switching: None,
             v: DEFAULT,
@@ -92,6 +100,7 @@ impl Open360 {
             preview: Preview::Closed,
             panel: Some(Panel::Framing),
             mirrored: false,
+            mic_enabled: false,
             presets: presets.unwrap_or_default(),
             selected: None,
             edit: None,
@@ -121,12 +130,46 @@ impl Open360 {
         self.cam = Camera::open();
         self.refresh()
     }
+    pub(crate) fn device_id(&self) -> u32 {
+        self.cam.as_ref().map_or(0, |c| c.id)
+    }
+
+    /// Keep a working session if a stored slot points to an unplugged Link.
+    /// The caller resumes a previously live preview after a successful switch.
+    pub(crate) fn select_device(&mut self, id: u32) -> bool {
+        if self.demo || self.preview == Preview::Opening || self.switching.is_some() {
+            return false;
+        }
+        if self.recording() {
+            self.status = "Stop recording before switching cameras".into();
+            return false;
+        }
+        if id != 0 && id == self.device_id() {
+            self.refresh();
+            return false;
+        }
+        let Some(camera) = Camera::open_device(id) else {
+            self.status = "Camera unavailable".into();
+            return false;
+        };
+        let resume = self.preview.is_live();
+        self.preview = Preview::Closed;
+        self.cam = Some(camera);
+        self.refresh();
+        resume
+    }
+
+    pub(crate) fn change_tracking(&mut self, change: Change) -> bool {
+        (self.demo || self.cam.is_some()) && self.tracking.apply(self.cam.as_ref(), change)
+    }
+
     fn refresh(&mut self) {
         self.generation += 1;
         self.selected = None;
         self.stop_input();
         self.cancel();
         self.read_modes();
+        self.tracking = self.cam.as_ref().map(Tracking::read).unwrap_or_default();
         if let Some(c) = &self.cam {
             (self.v, self.ok) = c.read();
             self.base = self.v;
@@ -171,7 +214,10 @@ impl Open360 {
             }
             Err(name) => {
                 self.refresh();
-                self.status = format!("{name} failed. Check the camera.")
+                self.status = crate::i18n::message(
+                    "%{value} failed. Check the camera.",
+                    crate::i18n::tr(name),
+                )
             }
         }
     }

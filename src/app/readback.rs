@@ -67,7 +67,10 @@ impl Open360 {
         let (actual, ok) = c.read();
         let mismatch = job.write.and_then(|write| write.mismatch(&actual, &ok));
         if let Some(i) = mismatch {
-            self.status = format!("{} wasn’t applied. Check the preview and retry.", NAMES[i]);
+            self.status = crate::i18n::message(
+                "%{value} wasn’t applied. Check the preview and retry.",
+                crate::i18n::tr(NAMES[i]),
+            );
             self.selected = None;
         }
         self.v = actual;

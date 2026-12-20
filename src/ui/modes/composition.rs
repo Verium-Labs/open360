@@ -2,8 +2,6 @@ use super::{Mode, Ui, button, icon, toggle};
 use crate::ui::buttons::{hint, hover, pressed};
 use nsh_core::{element::ImageSrc, prelude::*};
 
-const PANEL: u32 = 0x36393c;
-const WHITE: u32 = 0xffffff;
 const HELP: &str = "Smart Composition automatically zooms during tracking. Enable it in Insta360 Link Controller, then choose framing here.";
 
 fn silhouette(frame: u8) -> impl IntoElement {
@@ -37,7 +35,7 @@ fn choices(ui: Ui) -> impl IntoElement {
                     .w(px(64.))
                     .gap(px(5.))
                     .items_center()
-                    .accessibility_label(move || Some(label.into()))
+                    .accessibility_label(move || Some(crate::ui::tr(label).into()))
                     .disabled(move || ui.read(|s| s.framing.is_none()))
                     .on_press(move || ui.update(|s| s.set_framing(frame)))
                     .child(
@@ -46,7 +44,7 @@ fn choices(ui: Ui) -> impl IntoElement {
                             .h(px(48.))
                             .rounded(px(11.))
                             .overflow_hidden()
-                            .bg(rgb(0x484b4e))
+                            .bg(rgb(crate::ui::palette().border))
                             .items_center()
                             .justify_center()
                             .child(silhouette(frame))
@@ -57,14 +55,24 @@ fn choices(ui: Ui) -> impl IntoElement {
                                     .rounded(px(11.))
                                     .border_1()
                                     .border_color(move || {
-                                        rgb(if selected() { WHITE } else { 0x484b4e })
+                                        rgb(if selected() {
+                                            crate::ui::palette().text
+                                        } else {
+                                            crate::ui::palette().border
+                                        })
                                     }),
                             ),
                     )
                     .child(
-                        text(label)
+                        text(crate::ui::tr(label))
                             .text_size(px(11.))
-                            .text_color(move || rgb(if selected() { WHITE } else { 0x999ca0 })),
+                            .text_color(move || {
+                                rgb(if selected() {
+                                    crate::ui::palette().text
+                                } else {
+                                    crate::ui::palette().subtle
+                                })
+                            }),
                     )
             }),
         )
@@ -76,8 +84,20 @@ fn switch(on: impl Fn() -> bool + Copy + 'static) -> impl IntoElement {
         .h(px(18.))
         .rounded_full()
         .bg_linear_to_r()
-        .gradient_from(move || rgb(if on() { 0x02dfbc } else { 0x525558 }))
-        .gradient_to(move || rgb(if on() { 0x23e66a } else { 0x525558 }))
+        .gradient_from(move || {
+            rgb(if on() {
+                crate::ui::palette().accent_start
+            } else {
+                crate::ui::palette().border
+            })
+        })
+        .gradient_to(move || {
+            rgb(if on() {
+                crate::ui::palette().accent_end
+            } else {
+                crate::ui::palette().border
+            })
+        })
         .child(
             view()
                 .absolute()
@@ -85,7 +105,7 @@ fn switch(on: impl Fn() -> bool + Copy + 'static) -> impl IntoElement {
                 .left(move || px(if on() { 16. } else { 2. }))
                 .size(px(14.))
                 .rounded_full()
-                .bg(rgb(WHITE)),
+                .bg(rgb(crate::ui::palette().text)),
         )
 }
 
@@ -94,15 +114,15 @@ fn panel(ui: Ui, enabled: Signal<bool>, more: Signal<bool>) -> impl IntoElement 
     let control = if demo {
         button(32.)
             .rounded_full()
-            .accessibility_label(|| Some("Smart Composition".into()))
+            .accessibility_label(|| Some(crate::ui::tr("Smart Composition").into()))
             .on_press(move || enabled.set(!enabled.get()))
             .child(switch(move || enabled.get()))
             .into_element()
     } else {
         // The framing register is independent of the auto-zoom switch.
-        text("External")
+        text(crate::ui::tr("External"))
             .text_size(px(11.))
-            .text_color(rgb(0xc3c6c8))
+            .text_color(rgb(crate::ui::palette().muted))
             .tooltip(hint(HELP))
             .into_element()
     };
@@ -114,9 +134,9 @@ fn panel(ui: Ui, enabled: Signal<bool>, more: Signal<bool>) -> impl IntoElement 
         .h(px(18.))
         .mb(px(2.))
         .child(
-            text("Smart Composition")
+            text(crate::ui::tr("Smart Composition"))
                 .text_size(px(13.))
-                .text_color(rgb(WHITE)),
+                .text_color(rgb(crate::ui::palette().text)),
         )
         .child(
             view()
@@ -137,25 +157,25 @@ fn panel(ui: Ui, enabled: Signal<bool>, more: Signal<bool>) -> impl IntoElement 
         .child(
             text(move || {
                 if more.get() {
-                    "Hide Tracking Settings"
+                    crate::ui::tr("Hide Tracking Settings")
                 } else {
-                    "More Tracking Settings"
+                    crate::ui::tr("More Tracking Settings")
                 }
             })
             .text_size(px(13.))
-            .text_color(rgb(WHITE)),
+            .text_color(rgb(crate::ui::palette().text)),
         );
     view()
         .w(px(248.))
         .rounded(px(12.))
-        .bg(rgb(PANEL))
+        .bg(rgb(crate::ui::palette().selected))
         .px(px(16.))
         .pt(px(16.))
         .pb(px(8.))
         .child(header)
         .child(when(move || enabled.get(), move || choices(ui)))
         .child(when(move || !enabled.get(), || view().h(px(16.))))
-        .child(view().h(px(1.)).bg(rgb(0x484b4e)))
+        .child(view().h(px(1.)).bg(rgb(crate::ui::palette().border)))
         .child(details)
         .child(when(move || more.get(), move || tracking_settings(ui)))
 }
@@ -173,13 +193,17 @@ fn tracking_settings(ui: Ui) -> impl IntoElement {
                 .justify_between()
                 .on_press(move || toggle(ui, Mode::Tracking))
                 .child(
-                    text("AI Tracking")
+                    text(crate::ui::tr("AI Tracking"))
                         .text_size(px(13.))
-                        .text_color(rgb(WHITE)),
+                        .text_color(rgb(crate::ui::palette().text)),
                 )
                 .child(switch(tracking)),
         )
-        .child(text(HELP).text_size(px(12.)).text_color(rgb(0xc3c6c8)))
+        .child(
+            text(crate::ui::tr(HELP))
+                .text_size(px(12.))
+                .text_color(rgb(crate::ui::palette().muted)),
+        )
 }
 
 pub(super) fn popover(ui: Ui, anchor: ElementRef, open: Signal<bool>) -> impl IntoElement {

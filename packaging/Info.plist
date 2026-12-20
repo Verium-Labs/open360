@@ -10,5 +10,6 @@
 <key>CFBundleVersion</key><string>2</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSMicrophoneUsageDescription</key><string>Include sound from your selected microphone when you unmute a recording.</string>
 <key>NSCameraUsageDescription</key><string>Show live video from your Insta360 Link when you choose Preview. A preset thumbnail is saved from video only if you choose Use preview frame.</string>
 </dict></plist>

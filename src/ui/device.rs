@@ -35,9 +35,9 @@ pub fn device(ui: Ui) -> impl IntoElement {
         .items_center()
         .h(px(92.))
         .px(px(24.))
-        .bg(rgb(0x222528))
+        .bg(rgb(crate::ui::palette().panel))
         .border_b_1()
-        .border_b_color(rgb(0x333638))
+        .border_b_color(rgb(crate::ui::palette().selected))
         .child(svg(ImageSrc::svg_markup(LINK)).w(px(40.)).h(px(49.)))
         .child(
             view()
@@ -46,8 +46,8 @@ pub fn device(ui: Ui) -> impl IntoElement {
                 .justify_center()
                 .gap(px(3.))
                 .child(
-                    text("Insta360 Link")
-                        .text_color(rgb(0xc3c7cd))
+                    text(crate::ui::tr("Insta360 Link"))
+                        .text_color(rgb(crate::ui::palette().muted))
                         .text_size(px(13.)),
                 )
                 .child(
@@ -57,23 +57,23 @@ pub fn device(ui: Ui) -> impl IntoElement {
                         .gap(px(6.))
                         .child(view().size(px(6.)).rounded_full().bg(move || {
                             rgb(if connected() || ui.read(|s| s.demo()) {
-                                0x00e897
+                                crate::ui::palette().accent
                             } else {
-                                0x868a8f
+                                crate::ui::palette().subtle
                             })
                         }))
                         .child(
                             text(move || {
                                 if ui.read(|s| s.demo()) {
-                                    "Demo"
+                                    crate::ui::tr("Demo")
                                 } else if connected() {
-                                    "Connected"
+                                    crate::ui::tr("Connected")
                                 } else {
-                                    "Offline"
+                                    crate::ui::tr("Offline")
                                 }
                             })
                             .text_size(px(11.))
-                            .text_color(rgb(0x989ea4)),
+                            .text_color(rgb(crate::ui::palette().subtle)),
                         ),
                 ),
         )
@@ -82,7 +82,7 @@ pub fn device(ui: Ui) -> impl IntoElement {
                 .size(px(24.))
                 .items_center()
                 .justify_center()
-                .accessibility_label("Refresh")
+                .accessibility_label(crate::ui::tr("Refresh"))
                 .tooltip(super::buttons::hint("Refresh"))
                 .on_press(move || ui.update(|s| s.reconnect()))
                 .child(svg(ImageSrc::svg_markup(REFRESH)).size(px(16.))),

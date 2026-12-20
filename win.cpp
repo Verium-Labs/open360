@@ -28,7 +28,10 @@ static const GUID linkXu = {0xfaf1672d,
                             0xb71b,
                             0x4793,
                             {0x8c, 0x91, 0x7b, 0x1c, 0x9b, 0x7f, 0x95, 0xf8}};
+#include "recording.h"
+
 struct Camera {
+  Recorder recorder;
   Ref<IBaseFilter> source;
   Ref<IAMCameraControl> ct;
   Ref<IAMVideoProcAmp> pu;
@@ -51,6 +54,8 @@ struct Camera {
   }
   ~Camera() { stop(); }
   void stop() {
+    recorder.stop();
+    recorder.grabber.reset();
     if (previewControl.p) {
       mirror((originalMode & VideoControlFlag_FlipHorizontal) != 0);
       previewControl.reset();
@@ -68,7 +73,7 @@ struct Camera {
     run.reset();
     graph.reset();
   }
-  bool find() {
+  bool find(unsigned wanted, unsigned *actual, unsigned *ids, int capacity) {
     auto hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     init = SUCCEEDED(hr);
     Ref<ICreateDevEnum> dev;
@@ -91,14 +96,28 @@ struct Camera {
       VARIANT v;
       VariantInit(&v);
       bool match = false;
+      unsigned id = 2166136261u;
       if (SUCCEEDED(props->Read(L"DevicePath", &v, nullptr)) &&
           v.vt == VT_BSTR) {
         CharLowerBuffW(v.bstrVal, SysStringLen(v.bstrVal));
         match = wcsstr(v.bstrVal, L"vid_2e1a&pid_4c01") != nullptr;
+        // A persistent opaque slot identifier for this DirectShow device path.
+        for (auto p = v.bstrVal; *p; ++p)
+          id = (id ^ *p) * 16777619u;
+        if (!id)
+          id = 1;
       }
       VariantClear(&v);
-      if (!match)
+      if (!match || (wanted && wanted != id))
         continue;
+      if (ids) {
+        if (capacity > 0) {
+          *ids++ = id;
+          --capacity;
+        }
+        continue;
+      }
+      *actual = id;
       if (FAILED(
               m->BindToObject(nullptr, nullptr, IID_IBaseFilter, source.out())))
         return false;
@@ -203,7 +222,8 @@ struct Camera {
       memcpy(data, &v, n);
     return ok;
   }
-  bool start(HWND owner) {
+  bool start(HWND owner, bool capture = true) {
+    Ref<IBaseFilter> filter;
     Ref<ICaptureGraphBuilder2> builder;
     if (FAILED(CoCreateInstance(CLSID_FilterGraph, nullptr,
                                 CLSCTX_INPROC_SERVER, IID_IGraphBuilder,
@@ -212,10 +232,25 @@ struct Camera {
                                 CLSCTX_INPROC_SERVER, IID_ICaptureGraphBuilder2,
                                 builder.out())) ||
         FAILED(builder->SetFiltergraph(graph.p)) ||
-        FAILED(graph->AddFilter(source.p, L"Link")) ||
-        FAILED(builder->RenderStream(&PIN_CATEGORY_PREVIEW, &MEDIATYPE_Video,
-                                     source.p, nullptr, nullptr)) ||
-        FAILED(graph->QueryInterface(IID_IVideoWindow, video.out())) ||
+        FAILED(graph->AddFilter(source.p, L"Link")))
+      return false;
+    if (capture && SUCCEEDED(CoCreateInstance(grabberClass, nullptr,
+          CLSCTX_INPROC_SERVER, IID_IBaseFilter, filter.out())) &&
+        recorder.attach(graph.p, filter.p)) {
+      if (FAILED(builder->RenderStream(&PIN_CATEGORY_PREVIEW, &MEDIATYPE_Video,
+                                       source.p, filter.p, nullptr))) {
+        // Preserve the plain preview on hosts without an RGB converter.
+        stop();
+        builder.reset();
+        filter.reset();
+        return start(owner, false);
+      }
+    } else {
+      recorder.grabber.reset();
+      if (FAILED(builder->RenderStream(&PIN_CATEGORY_PREVIEW, &MEDIATYPE_Video,
+                                      source.p, nullptr, nullptr))) return false;
+    }
+    if (FAILED(graph->QueryInterface(IID_IVideoWindow, video.out())) ||
         FAILED(graph->QueryInterface(IID_IMediaControl, run.out())))
       return false;
     // Only touch a dedicated preview pin. Capture pins may feed other clients.
@@ -245,12 +280,18 @@ void camera_close(Camera *c) {
   if (init)
     CoUninitialize();
 }
-Camera *camera_open() {
+void camera_ids(unsigned *ids, int capacity) {
+  Camera probe;
+  probe.find(0, nullptr, ids, capacity);
+  if (probe.init)
+    CoUninitialize();
+}
+Camera *camera_open(unsigned wanted, unsigned *actual) {
   void *storage = HeapAlloc(GetProcessHeap(), 0, sizeof(Camera));
   if (!storage)
     return nullptr;
   auto c = new (storage) Camera;
-  if (c->find())
+  if (c->find(wanted, actual, nullptr, 0))
     return c;
   camera_close(c);
   return nullptr;
@@ -267,6 +308,10 @@ int preview_start(Camera *c, void *w) {
   c->stop();
   return 1;
 }
+int recording_start(Camera *c, const char *path) { return c->recorder.start(path); }
+int recording_mic(Camera *c, const char *id) { return c->recorder.microphone(id); }
+void recording_pause(Camera *c, int paused) { c->recorder.pause(paused != 0); }
+int recording_stop(Camera *c) { return c->recorder.stop(); }
 void preview_stop(Camera *c) { c->stop(); }
 int preview_initial_mirror(Camera *c) {
   return c->previewControl.p && (c->originalMode & VideoControlFlag_FlipHorizontal);
@@ -297,7 +342,7 @@ void preview_rect(Camera *c, int x, int y, int w, int h) {
 }
 }
 // Take one DIB from the existing DirectShow renderer and resume immediately.
-extern "C" int thumbnail(Camera *c,unsigned char *dest,int capacity){
+extern "C" int thumbnail(Camera *c,unsigned char *dest,int capacity,int){
  Ref<IBasicVideo> video;
  if(!c->graph.p||!c->run.p||FAILED(c->graph->QueryInterface(IID_IBasicVideo,video.out())))return 0;
  if(FAILED(c->run->Pause()))return 0;

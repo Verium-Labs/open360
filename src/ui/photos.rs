@@ -52,9 +52,14 @@ pub(super) fn thumbnails(app: &Open360) -> Vec<Option<ImageSrc>> {
 pub fn choose(ui: Ui, i: usize) {
     let entry = ui.read(|s| s.presets()[i].clone());
     use nsh_core::file_dialog::{FileFilter, OpenDialog};
-    let dialog = nsh_core::element::pick_paths(OpenDialog::files().title("Choose image").filter(
-        FileFilter::new("Images", ["png", "jpg", "jpeg", "webp", "bmp"]),
-    ));
+    let dialog = nsh_core::element::pick_paths(
+        OpenDialog::files()
+            .title(crate::ui::tr("Choose image"))
+            .filter(FileFilter::new(
+                crate::ui::tr("Images"),
+                ["png", "jpg", "jpeg", "webp", "bmp"],
+            )),
+    );
     drop(spawn(async move {
         let path = match dialog.await {
             Ok(Some(paths)) => {
