@@ -1,16 +1,16 @@
-# open360
+# Open360 Link
 
 Portable Rust and Native Shell controller for the original Insta360 Link (USB 2e1a / 4c01). This is an independent early build for Apple Silicon macOS and x64 Windows. The Windows build has been cross-compiled and inspected but needs a real Windows test.
 
 ## Getting started
 
-Extract the archive into a writable folder in your own account. The app can also read a legacy Open 360.presets.json or Frame.presets.json when the new file is absent. Keep your existing preset file or open360.presets.json beside open360.app or open360.exe. Double-click the app. No installer, administrative privileges, login item, account, driver replacement, or service is required. The Mac app is locally signed. The Windows executable is unsigned.
+Extract the archive into a writable folder in your own account. The app can also read a legacy Open 360.presets.json or Frame.presets.json when the new file is absent. Keep your existing preset file or open360.presets.json beside `Open360 Link.app` or `Open360 Link.exe`. Double-click the app. No installer, administrative privileges, login item, account, driver replacement, or service is required. The Mac app is locally signed. The Windows executable is unsigned.
 
-On macOS, open360 shows a monochrome menu bar icon and appears in the Dock while its window is open or minimized. The window and menu bar share one process. The red close button or Command-W closes the window, stops preview and releases the camera. The Dock icon disappears and the menu bar stays available. Choose Show open360 to bring the window forward or start a fresh controller with Preview off. Save preset edits before closing. Choose Quit open360 or use Command-Q in the window to exit completely. Minimizing keeps the controller running.
+On macOS, Open360 Link shows a monochrome menu bar icon and appears in the Dock while its window is open or minimized. The window and menu bar share one process. The red close button or Command-W closes the window, stops preview and releases the camera. The Dock icon disappears and the menu bar stays available. Choose Show Open360 Link to bring the window forward or start a fresh controller with Preview off. Save preset edits before closing. Choose Quit Open360 Link or use Command-Q in the window to exit completely. Minimizing keeps the controller running.
 
-On Mac, open360 reads controls when opened. On Windows closing the window exits the app. Click Preview on Windows to connect through DirectShow and start video. If a control is unavailable, the driver may not expose it. Use the refresh icon next to the device to read settings. Relaunch after unplugging the camera.
+On Mac, Open360 Link reads controls when opened. On Windows closing the window exits the app. Click Preview on Windows to connect through DirectShow and start video. If a control is unavailable, the driver may not expose it. Use the refresh icon next to the device to read settings. Relaunch after unplugging the camera.
 
-Click Preview or its camera icon at the bottom left to start video. The adjacent arrow opens Horizontal Flip. This mirrors the local preview where supported. The live label shows the stream height. On first use, allow macOS camera access if desired and click Preview again. Click the camera button again or quit to stop video. Minimizing the window may keep video active. open360 has no microphone input, recording, local AI processing, transcription, or network feature. Camera firmware can retain settings across applications. A camera already in use for a call may respond to framing controls without a separate preview.
+Click Preview or its camera icon at the bottom left to start video. The adjacent arrow opens Horizontal Flip. This mirrors the local preview where supported. The live label shows the stream height. On first use, allow macOS camera access if desired and click Preview again. Click the camera button again or quit to stop video. Minimizing the window may keep video active. Open360 Link has no microphone input, recording, local AI processing, transcription, or network feature. Camera firmware can retain settings across applications. A camera already in use for a call may respond to framing controls without a separate preview.
 
 Hover over the four center buttons for their names. Click AI Tracking, Whiteboard, Overhead or DeskView to switch modes on the camera. Click the active mode again to return to normal. The green ring shows the mode reported by the camera. Start a stream and refresh if the camera does not confirm a change. The gimbal may move.
 
@@ -19,14 +19,14 @@ Click the chevron below AI Tracking or right-click its icon to choose Head, Half
 ## Controls
 
 - Open View and drag the center or press and hold an arrow to pan and tilt. Use + and − for zoom. Start Preview or an active camera stream before adjusting or saving framing.
-- Under Image, green Exposure, White balance and Auto Focus switches mean automatic mode. Turn one off to reveal manual settings. Shutter shows the camera's raw value. Changes are sent on slider release. Click the anti-flicker value to cycle modes. The section reset restores open360's defaults for that section.
-- Click a scene to recall it. Use +, type a short name and press Return to save current settings. Right-click a scene and choose Update from camera to save live settings immediately. Check the message above the preview. If the camera is parked, open360 keeps the previous framing and saves available image settings.
+- Under Image, green Exposure, White balance and Auto Focus switches mean automatic mode. Turn one off to reveal manual settings. Shutter shows the camera's raw value. Changes are sent on slider release. Click the anti-flicker value to cycle modes. The section reset restores Open360 Link's defaults for that section.
+- Click a scene to recall it. Use +, type a short name and press Return to save current settings. Right-click a scene and choose Update from camera to save live settings immediately. Check the message above the preview. If the camera is parked, Open360 Link keeps the previous framing and saves available image settings.
 - Scenes show their position number unless you set a thumbnail. Right-click to rename, delete, or change a thumbnail. Choose Use preview frame during a live preview or Choose image for a local file. Updating settings keeps the current thumbnail. Names, settings and optional thumbnails are stored unencrypted in the preset file. Keep it private.
 - Copy open360.presets.json with the app to move between computers. Quit before replacing it. The bundled presets were sampled from the original controller. There is no ongoing sync or automatic change to the original application's preset file.
 
 ## Building
 
-Use Rust 1.100.1 or later. On macOS with Xcode run `sh packaging/mac.sh`. On Windows use the MSVC Rust toolchain, Visual Studio C++ tools and Windows SDK. Run `cargo build --release --locked` and copy target/release/open360.exe to a writable folder. Run `cargo test --release` for offline tests. The ignored hardware_presets test temporarily changes a live camera and requires an active stream. Only run it when it is safe to change the image.
+Use Rust 1.100.1 or later. On macOS with Xcode run `sh packaging/mac.sh`. On Windows use the MSVC Rust toolchain, Visual Studio C++ tools and Windows SDK. Run `cargo build --release --locked` and copy `target/release/open360.exe` to a writable folder as `Open360 Link.exe`. Run `cargo test --release` for offline tests. The ignored hardware_presets test temporarily changes a live camera and requires an active stream. Only run it when it is safe to change the image.
 
 The interface uses the Rust API of Native Shell 0.10.1 with the native macOS and Windows backends. Its JavaScript runtime and shader effects are disabled. The main build uses published Cargo dependencies. No framework checkout or prototype build is required.
 
@@ -59,7 +59,7 @@ Use `cargo fmt` to apply standard Rust formatting. Clippy catches additional cor
 
 On an M3 Pro running macOS 27.0.1 with the original Link, a diagnostic build with explicit preview teardown measured 36.8 MiB before camera use, 127–129 MiB during preview and 84.1, 87.1 and 87.8 MiB after three successive stops. The last reading stayed at 87.7 MiB after another eight seconds. These are sampled physical footprints. The transient startup peak reached 333 MiB.
 
-A minimal AppKit window with an AVFoundation preview started at 16.3 MiB and measured 67.0, 68.0 and 68.4 MiB after stopping. Weak references confirmed the capture session and preview layer were released each time. In open360, `vmmap -summary` showed the default malloc zone's fragmentation rising from about 4 to 43 MiB. A test request for allocator pressure relief returned zero. These short runs suggest a large first-use cost and do not establish long-term behavior.
+A minimal AppKit window with an AVFoundation preview started at 16.3 MiB and measured 67.0, 68.0 and 68.4 MiB after stopping. Weak references confirmed the capture session and preview layer were released each time. In Open360 Link, `vmmap -summary` showed the default malloc zone's fragmentation rising from about 4 to 43 MiB. A test request for allocator pressure relief returned zero. These short runs suggest a large first-use cost and do not establish long-term behavior.
 
 ### Checking Metal memory on macOS
 

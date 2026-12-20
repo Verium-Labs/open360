@@ -297,7 +297,7 @@ fn thumbstick(ui: Ui) -> impl IntoElement {
         ))
 }
 
-fn framing(ui: Ui) -> impl IntoElement {
+pub fn joystick(ui: Ui) -> View {
     let enabled = move || ui.read(|s| s.available(0) && s.available(1));
     let hover = signal(None::<usize>);
     let update_hover = move |e: &MouseEvent| {
@@ -378,7 +378,10 @@ fn framing(ui: Ui) -> impl IntoElement {
                 })),
         );
     }
-    pad = pad.child(thumbstick(ui));
+    pad.child(thumbstick(ui))
+}
+
+fn framing(ui: Ui) -> impl IntoElement {
     let zoom = move |delta: i32| {
         // An external stream can wake a parked camera at a different zoom.
         // Check the limit only after reading its current position.
@@ -413,7 +416,7 @@ fn framing(ui: Ui) -> impl IntoElement {
         .items_center()
         .justify_center()
         .gap(px(32.))
-        .child(pad)
+        .child(joystick(ui))
         .child(
             view()
                 .w(px(40.))
@@ -440,7 +443,7 @@ fn framing(ui: Ui) -> impl IntoElement {
         )
 }
 
-fn image_controls(ui: Ui) -> impl IntoElement {
+pub fn image_controls(ui: Ui) -> impl IntoElement {
     let mut panel = view();
     for i in [15, 7, 8, 3, 4, 5, 6, 13, 16, 9, 10, 11, 12, 14] {
         if matches!(i, 15 | 7 | 3 | 13 | 14) {

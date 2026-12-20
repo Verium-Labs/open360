@@ -109,7 +109,7 @@ const MIN_BAR: f32 = modes::WIDTH + 2. * (toolbar::WIDTH + 12.);
 const TOOLS_THRESHOLD: f32 = modes::WIDTH + 2. * (TOOLS_WIDTH + 32.);
 const MIN_WIDTH: f32 = PANEL + 2. * PADDING + MIN_BAR;
 
-fn controller() -> impl IntoElement {
+fn controller(compact: Signal<bool>) -> impl IntoElement {
     let ui = Ui::new(std::env::args().any(|a| a == "--demo"));
     let host = element_ref();
     on_key("escape", move |_| {
@@ -160,7 +160,8 @@ fn controller() -> impl IntoElement {
                     .text_size(px(12.))
                     .text_color(rgb(0xb9bec1))
                     .truncate(),
-                ),
+                )
+                .child(super::floating::launcher(compact)),
         )
         .child(preview(ui, host))
         .child(bar);
@@ -187,17 +188,24 @@ fn controller() -> impl IntoElement {
         .bg(rgb(0x1a1d1f))
         .child(left)
         .child(panel)
+        .child(when(
+            move || compact.get(),
+            move || super::floating::window(ui, compact),
+        ))
 }
 
 #[component]
 pub fn App() -> impl IntoElement {
     let open = signal(true);
+    let compact = signal(false);
     let current = stored(None::<desktop::WindowRef>);
     #[cfg(target_os = "macos")]
     {
         desktop::set_quit_mode(QuitMode::Explicit);
         let show = move || {
             if let Some(window) = current.get() {
+                compact.set(false);
+                window.show();
                 window.focus()
             } else {
                 dock_visible(true);
@@ -210,11 +218,11 @@ pub fn App() -> impl IntoElement {
                 .icon(ImageSrc::svg_markup(include_str!(
                     "../../assets/MenuBar.svg"
                 )))
-                .tooltip("open360")
+                .tooltip("Open360 Link")
                 .menu([
-                    desktop::MenuItem::new("Show open360").on_select(show),
+                    desktop::MenuItem::new("Show Open360 Link").on_select(show),
                     desktop::MenuItem::separator(),
-                    desktop::MenuItem::new("Quit open360").on_select(desktop::quit),
+                    desktop::MenuItem::new("Quit Open360 Link").on_select(desktop::quit),
                 ]),
         );
     }
@@ -228,12 +236,13 @@ pub fn App() -> impl IntoElement {
     attributes.min_size = Some(Some(nsh_core::Size::new(px(MIN_WIDTH), px(540.))));
     desktop::window()
         .id("controller")
-        .title("open360")
+        .title("Open360 Link")
         .attributes(attributes)
         .default_size(nsh_core::Size::new(px(1340.), px(840.)))
         .open(open)
         .on_open_change(move |e| {
             if !e.open {
+                compact.set(false);
                 current.replace(None);
                 #[cfg(target_os = "macos")]
                 dock_visible(false);
@@ -242,7 +251,7 @@ pub fn App() -> impl IntoElement {
         })
         .content(move || {
             current.replace(Some(desktop::current_window()));
-            controller()
+            controller(compact)
         })
 }
 
@@ -250,7 +259,7 @@ pub fn run() -> std::process::ExitCode {
     platform::run_app(
         platform::AppSource::Rust(platform::Root::of::<App>()),
         platform::AppOptions {
-            title: "open360".into(),
+            title: "Open360 Link".into(),
             size: (1340, 840),
             #[cfg(windows)]
             app_id: "local.frame.link".into(),

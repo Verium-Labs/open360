@@ -1,6 +1,7 @@
 mod buttons;
 mod controls;
 mod device;
+mod floating;
 mod gimbal;
 mod modes;
 mod photos;
