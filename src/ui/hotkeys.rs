@@ -157,16 +157,47 @@ impl Runtime {
                 if ui.read(|s| s.demo()) {
                     return;
                 }
-                let id = self.bindings.get_untracked().devices[i]
-                    .or_else(|| Camera::devices().get(i).copied());
-                if let Some(id) = id {
-                    if ui.update(|s| s.select_device(id))
-                        && let Some(host) = self.host.get()
-                    {
-                        super::view::toggle(ui, host);
+                #[cfg(windows)]
+                {
+                    let Some(previous) = ui.update(super::Open360::begin_selection) else {
+                        return;
+                    };
+                    let stored = self.bindings.get_untracked().devices[i];
+                    ui.owner.run(|| {
+                        spawn(async move {
+                            let deadline =
+                                std::time::Instant::now() + std::time::Duration::from_secs(10);
+                            let result = crate::camera::connect(deadline, move || {
+                                let id = stored.or_else(|| Camera::devices().get(i).copied())?;
+                                if id == previous {
+                                    return Some(None);
+                                }
+                                Camera::open_device(id)
+                                    .map(super::Open360::read_connection)
+                                    .map(Some)
+                            })
+                            .await;
+                            if ui.update(|s| s.finish_selection(previous, result))
+                                && let Some(host) = self.host.get()
+                            {
+                                super::view::toggle(ui, host);
+                            }
+                        })
+                    });
+                }
+                #[cfg(target_os = "macos")]
+                {
+                    let id = self.bindings.get_untracked().devices[i]
+                        .or_else(|| Camera::devices().get(i).copied());
+                    if let Some(id) = id {
+                        if ui.update(|s| s.select_device(id))
+                            && let Some(host) = self.host.get()
+                        {
+                            super::view::toggle(ui, host);
+                        }
+                    } else {
+                        ui.update(|s| s.status = "Camera unavailable".into());
                     }
-                } else {
-                    ui.update(|s| s.status = "Camera unavailable".into());
                 }
             }
             4..=7 => super::modes::toggle(

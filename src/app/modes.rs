@@ -3,6 +3,10 @@ use crate::camera::Mode;
 
 impl Open360 {
     pub(super) fn read_modes(&mut self) {
+        #[cfg(windows)]
+        {
+            self.revisions.modes += 1;
+        }
         if !self.demo {
             self.mode = self.cam.as_ref().and_then(Camera::mode);
             self.framing = self.cam.as_ref().and_then(Camera::framing);
@@ -50,6 +54,10 @@ impl Open360 {
     }
 
     pub(crate) fn set_framing(&mut self, frame: u8) {
+        #[cfg(windows)]
+        {
+            self.revisions.modes += 1;
+        }
         if self.demo {
             self.framing = Some(frame);
             return;

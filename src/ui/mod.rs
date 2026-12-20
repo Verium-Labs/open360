@@ -94,7 +94,26 @@ impl Ui {
     }
     fn schedule(self, job: Readback) {
         let delay = job.delay();
-        self.owner
-            .run(|| set_timeout(delay, move || self.update(|s| s.verify(job))));
+        self.owner.run(|| {
+            set_timeout(delay, move || {
+                #[cfg(target_os = "macos")]
+                self.update(|s| s.verify(job));
+                #[cfg(windows)]
+                if let Some(reader) = self.read(|s| s.reader(&job)) {
+                    self.owner.run(|| {
+                        nsh_core::prelude::spawn(async move {
+                            if let Ok((job, result)) = nsh_core::prelude::blocking(move || {
+                                let result = job.read(&reader);
+                                (job, result)
+                            })
+                            .await
+                            {
+                                self.update(|s| s.verify(job, result));
+                            }
+                        })
+                    });
+                }
+            })
+        });
     }
 }
