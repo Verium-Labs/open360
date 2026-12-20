@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56" viewBox="0 0 56 56">
+  <defs>
+    <radialGradient id="shadow">
+      <stop offset=".63" stop-opacity=".85"/>
+      <stop offset="1" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="side" x2="0" y2="1">
+      <stop stop-color="#42464c"/>
+      <stop offset=".45" stop-color="#292d32"/>
+      <stop offset="1" stop-color="#111316"/>
+    </linearGradient>
+  </defs>
+  <circle cx="28" cy="30" r="26" fill="url(#shadow)"/>
+  <circle cx="28" cy="29" r="21.5" fill="url(#side)" stroke="#101214"/>
+</svg>

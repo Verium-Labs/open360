@@ -4,20 +4,35 @@ use std::time::{Duration, Instant};
 #[derive(Default)]
 pub struct Stick {
     held: Option<Instant>,
-    dragging: bool,
+    direction: Option<usize>,
     offset: (f32, f32),
 }
 
 impl Stick {
+    const MAX_DRAG: f32 = 38.;
+
     pub fn stop(&mut self) {
         *self = Self::default();
     }
-    pub fn grip(&self) -> (f32, f32) {
-        if self.dragging { self.offset } else { (0., 0.) }
+    pub fn dragging(&self) -> bool {
+        self.direction == Some(4)
+    }
+    pub fn deflection(&self) -> (f32, f32) {
+        if self.dragging() {
+            (
+                self.offset.0 / Self::MAX_DRAG,
+                self.offset.1 / Self::MAX_DRAG,
+            )
+        } else {
+            (0., 0.)
+        }
+    }
+    pub fn held_arrow(&self) -> Option<usize> {
+        self.direction.filter(|&dir| dir < 4)
     }
     pub fn drag(&mut self, x: f32, y: f32) {
-        if self.dragging {
-            let scale = 1f32.min(38. / x.hypot(y).max(1.));
+        if self.dragging() {
+            let scale = 1f32.min(Self::MAX_DRAG / x.hypot(y).max(1.));
             self.offset = (x * scale, y * scale);
         }
     }
@@ -51,7 +66,7 @@ impl Open360 {
         }
         let start = Instant::now();
         self.stick.held = Some(start);
-        self.stick.dragging = dir == 4;
+        self.stick.direction = Some(dir);
         if dir != 4 {
             self.stick.offset = [(24., 0.), (0., 24.), (-24., 0.), (0., -24.)][dir];
             self.nudge();
@@ -79,15 +94,18 @@ impl Open360 {
 #[test]
 fn grip_travel_and_release() {
     let mut stick = Stick {
-        dragging: true,
+        direction: Some(4),
         ..Default::default()
     };
+    stick.drag(-19., 0.);
+    assert_eq!(stick.deflection(), (-0.5, 0.));
     stick.drag(60., 80.);
-    let (x, y) = stick.grip();
-    assert!((x.hypot(y) - 38.).abs() < 0.01);
+    let (x, y) = stick.deflection();
+    assert!((x.hypot(y) - 1.).abs() < 0.01);
+    assert!((stick.offset.0.hypot(stick.offset.1) - 38.).abs() < 0.01);
     stick.stop();
     stick.drag(10., 10.);
-    assert_eq!(stick.grip(), (0., 0.));
+    assert_eq!(stick.deflection(), (0., 0.));
 }
 
 #[test]
@@ -106,4 +124,19 @@ fn nudges_respect_dead_zone_and_keep_tilt_above_park() {
     s.nudge();
     assert_eq!(&s.v[..2], &[LIMITS[0].1, -252000]);
     assert_eq!(&s.v[2..], &initial[2..]);
+}
+
+#[test]
+fn arrow_feedback_only_during_button_hold() {
+    let mut s = Open360::new(true);
+    for dir in 0..4 {
+        s.begin_hold(dir).unwrap();
+        assert_eq!(s.stick.held_arrow(), Some(dir));
+        assert_eq!(s.stick.deflection(), (0., 0.));
+        s.stick.stop();
+        assert_eq!(s.stick.held_arrow(), None);
+    }
+    s.begin_hold(4).unwrap();
+    s.stick.drag(12., 0.);
+    assert_eq!(s.stick.held_arrow(), None);
 }

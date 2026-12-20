@@ -1,5 +1,5 @@
 use super::buttons::button;
-use super::{Ui, gimbal};
+use super::{ImageSrc, Ui, gimbal};
 use crate::app::Panel;
 use crate::settings::{LIMITS, NAMES, active};
 use nsh_base::{SliderValue, slider};
@@ -159,7 +159,7 @@ fn setting(ui: Ui, i: usize) -> impl IntoElement {
         ))
 }
 
-fn chevron(angle: f32, tint: u32) -> impl IntoElement {
+fn chevron(angle: f32, tint: impl Fn() -> u32 + Copy + 'static) -> impl IntoElement {
     view()
         .size(px(12.))
         .rotate(deg(angle))
@@ -172,7 +172,7 @@ fn chevron(angle: f32, tint: u32) -> impl IntoElement {
                 .w(px(7.))
                 .h(px(0.85))
                 .rounded_full()
-                .bg(rgb(tint))
+                .bg(move || rgb(tint()))
                 .rotate(deg(a))
         }))
 }
@@ -227,17 +227,93 @@ fn header(ui: Ui, panel: Panel) -> impl IntoElement {
                 .child(
                     view()
                         .rotate(move || deg(if open() { 0. } else { 180. }))
-                        .child(chevron(0., DIM)),
+                        .child(chevron(0., || DIM)),
                 ),
         )
 }
 
+fn thumbstick(ui: Ui) -> impl IntoElement {
+    let deflection = move || ui.read(|s| s.stick.deflection());
+    // The lower edge travels less than the face, exposing the side of the
+    // thumbstick on the trailing edge as it tilts away from the center.
+    let angle = move || {
+        let (x, y) = deflection();
+        y.atan2(x).to_degrees()
+    };
+    let cap = move |travel: f32, face: View| {
+        // Foreshorten along the drag axis, keeping the lighting and dots upright.
+        view()
+            .absolute()
+            .size(px(56.))
+            .left(move || px(36. + deflection().0 * travel))
+            .top(move || px(36. + deflection().1 * travel))
+            .rotate(move || deg(angle()))
+            .scale_x(move || {
+                let (x, y) = deflection();
+                // At full travel the cap tilts 30 degrees (sin = 0.5).
+                (1. - 0.25 * (x * x + y * y)).sqrt()
+            })
+            .child(face.size(px(56.)).rotate(move || deg(-angle())))
+    };
+    view()
+        .absolute()
+        .size(px(128.))
+        .pointer_events(PointerEvents::None)
+        .child(
+            svg(ImageSrc::svg_markup(include_str!(
+                "../../assets/stick-socket.svg"
+            )))
+            .absolute()
+            .left(px(32.))
+            .top(px(32.))
+            .size(px(64.)),
+        )
+        .child(cap(
+            10.,
+            view().child(
+                svg(ImageSrc::svg_markup(include_str!(
+                    "../../assets/stick-base.svg"
+                )))
+                .size(px(56.)),
+            ),
+        ))
+        .child(cap(
+            16.,
+            view()
+                .items_center()
+                .justify_center()
+                .child(
+                    svg(ImageSrc::svg_markup(include_str!(
+                        "../../assets/stick-grip.svg"
+                    )))
+                    .absolute()
+                    .size(px(56.)),
+                )
+                .child(view().gap(px(3.)).children((0..3).map(|_| {
+                    view().flex_row().gap(px(3.)).children(
+                        (0..3).map(|_| view().size(px(2.)).rounded_full().bg(rgb(0xffffff))),
+                    )
+                }))),
+        ))
+}
+
 fn framing(ui: Ui) -> impl IntoElement {
     let enabled = move || ui.read(|s| s.available(0) && s.available(1));
+    let hover = signal(None::<usize>);
+    let update_hover = move |e: &MouseEvent| {
+        let p = e.position;
+        let next = gimbal::sector(p.x.0 - 64., p.y.0 - 64.).filter(|&dir| dir < 4);
+        if next != hover.get_untracked() {
+            hover.set(next);
+        }
+    };
     let mut pad = view()
         .size(px(128.))
         .rounded_full()
         .bg(rgb(0x2d3033))
+        .on_mouse_enter(update_hover)
+        .on_mouse_move(update_hover)
+        .on_mouse_leave(move |_: &MouseEvent| hover.set(None))
         .claim_touches(TouchClaim::on_start().ask(move |r: &ClaimRequest| {
             if enabled() {
                 r.claim();
@@ -254,40 +330,55 @@ fn framing(ui: Ui) -> impl IntoElement {
         .on_responder_release(move |_: &ResponderEvent| ui.update(|s| s.stick.stop()))
         .on_responder_terminate(move |_: &ResponderEvent| ui.update(|s| s.stick.stop()));
 
-    for (angle, x, y) in [
-        (0., 64., 22.),
-        (90., 106., 64.),
-        (180., 64., 106.),
-        (270., 22., 64.),
-    ] {
+    let held = move || ui.read(|s| s.stick.held_arrow());
+    let highlighted = move || {
+        if enabled() && !ui.read(|s| s.stick.dragging()) {
+            held().or_else(|| hover.get())
+        } else {
+            None
+        }
+    };
+    const SECTOR: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128">
+        <path d="M64 64L109.255 18.745A64 64 0 0 1 109.255 109.255Z" fill="#3e4349"/>
+    </svg>"##;
+    pad = pad.child(
+        svg(ImageSrc::svg_markup(SECTOR))
+            .absolute()
+            .size(px(128.))
+            .pointer_events(PointerEvents::None)
+            .opacity(move || {
+                if held().is_some() {
+                    1f32
+                } else if highlighted().is_some() {
+                    0.46
+                } else {
+                    0.
+                }
+            })
+            .rotate(move || deg(highlighted().unwrap_or_default() as f32 * 90.)),
+    );
+    for (dir, (x, y)) in [(106., 64.), (64., 106.), (22., 64.), (64., 22.)]
+        .into_iter()
+        .enumerate()
+    {
         pad = pad.child(
             view()
                 .absolute()
                 .left(px(x - 6.))
                 .top(px(y - 6.))
                 .pointer_events(PointerEvents::None)
-                .child(chevron(angle, 0xa3a5a7)),
+                .child(chevron(90. + dir as f32 * 90., move || {
+                    if held() == Some(dir) {
+                        0xffffff
+                    } else if highlighted() == Some(dir) {
+                        0xd4d7da
+                    } else {
+                        0xa3a5a7
+                    }
+                })),
         );
     }
-    pad = pad.child(
-        view()
-            .absolute()
-            .pointer_events(PointerEvents::None)
-            .size(px(44.))
-            .rounded_full()
-            .left(move || px(42. + ui.read(|s| s.stick.grip().0)))
-            .top(move || px(42. + ui.read(|s| s.stick.grip().1)))
-            .items_center()
-            .justify_center()
-            .bg(rgb(TRACK))
-            .gap(px(3.))
-            .children((0..3).map(|_| {
-                view()
-                    .flex_row()
-                    .gap(px(3.))
-                    .children((0..3).map(|_| view().size(px(2.)).rounded_full().bg(rgb(0xffffff))))
-            })),
-    );
+    pad = pad.child(thumbstick(ui));
     let zoom = move |delta: i32| {
         // An external stream can wake a parked camera at a different zoom.
         // Check the limit only after reading its current position.
