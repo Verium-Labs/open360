@@ -1,4 +1,4 @@
-//! Per-user preferences are separate from portable, shareable scene presets.
+//! Per-user preferences are separate from scenes and thumbnails.
 use crate::ui::hotkeys::Bindings;
 use serde::{Deserialize, Serialize};
 use std::{cell::RefCell, fs, io, path::PathBuf};
@@ -43,14 +43,18 @@ impl Default for Preferences {
     }
 }
 
-fn path() -> PathBuf {
+pub(crate) fn data_dir() -> PathBuf {
     #[cfg(windows)]
     let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(home);
     #[cfg(not(windows))]
     let base = home().join("Library/Application Support");
-    base.join("Open360 Link/preferences.json")
+    base.join("Open360 Link")
+}
+
+fn path() -> PathBuf {
+    data_dir().join("preferences.json")
 }
 
 thread_local! {

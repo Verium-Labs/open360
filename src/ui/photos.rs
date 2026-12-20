@@ -1,10 +1,9 @@
 use super::{Open360, Ui};
 use ::image::{ImageReader, imageops::FilterType};
-use base64::{Engine as _, engine::general_purpose::STANDARD};
 use nsh_core::{element::ImageSrc, prelude::*};
 use std::fs;
 use std::io::Cursor;
-pub fn shrink(data: Vec<u8>) -> Option<String> {
+pub fn shrink(data: Vec<u8>) -> Option<Vec<u8>> {
     let mut reader = ImageReader::new(Cursor::new(data))
         .with_guessed_format()
         .ok()?;
@@ -25,19 +24,13 @@ pub fn shrink(data: Vec<u8>) -> Option<String> {
         .resize_exact(144, 144, FilterType::Triangle);
     let mut png = Cursor::new(Vec::new());
     reduced.write_to(&mut png, ::image::ImageFormat::Png).ok()?;
-    Some(STANDARD.encode(png.into_inner()))
+    Some(png.into_inner())
 }
-pub fn image(encoded: &str) -> Option<ImageSrc> {
-    if encoded.len() >= crate::presets::THUMBNAIL_LIMIT {
+pub fn image(data: &[u8]) -> Option<ImageSrc> {
+    if !crate::presets::thumbnail_header_valid(data) {
         return None;
     }
-    let data = STANDARD.decode(encoded).ok()?;
-    if !data.starts_with(b"\x89PNG\r\n\x1a\n")
-        || data.get(16..24) != Some(&[0, 0, 0, 144, 0, 0, 0, 144])
-    {
-        return None;
-    }
-    let pixels = ::image::load_from_memory_with_format(&data, ::image::ImageFormat::Png)
+    let pixels = ::image::load_from_memory_with_format(data, ::image::ImageFormat::Png)
         .ok()?
         .into_rgba8();
     Some(ImageSrc::rgba(144, 144, pixels.into_raw()))

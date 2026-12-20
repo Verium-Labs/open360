@@ -36,7 +36,7 @@ impl Open360 {
         self.selected = Some(index);
         self.remove = true;
     }
-    pub(crate) fn assign(&mut self, i: usize, pic: Option<String>) {
+    pub(crate) fn assign(&mut self, i: usize, pic: Option<Vec<u8>>) {
         let mut next = self.presets.clone();
         next[i].thumbnail = pic;
         self.persist(next);
@@ -128,7 +128,7 @@ impl Open360 {
         self.status = if self.demo {
             "Demo only"
         } else {
-            "Presets saved beside app"
+            "Presets saved"
         }
         .into();
         true
@@ -211,7 +211,7 @@ fn demo_scene_creation_rename_and_thumbnail() {
     assert_eq!(s.presets[i].values, saved);
     assert_eq!(s.presets[i].name, "Desk closeup");
 
-    let thumb = "thumbnail".to_string();
+    let thumb = presets::test_thumbnail();
     s.assign(i, Some(thumb));
     assert!(s.presets[i].thumbnail.is_some());
     s.assign(i, None);
