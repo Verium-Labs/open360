@@ -9,12 +9,20 @@ pub struct Stick {
 }
 
 impl Stick {
+    const MAX_DRAG: f32 = 38.;
+
     pub fn stop(&mut self) {
         *self = Self::default();
     }
-    pub fn grip(&self) -> (f32, f32) {
-        if self.direction == Some(4) {
-            self.offset
+    pub fn dragging(&self) -> bool {
+        self.direction == Some(4)
+    }
+    pub fn deflection(&self) -> (f32, f32) {
+        if self.dragging() {
+            (
+                self.offset.0 / Self::MAX_DRAG,
+                self.offset.1 / Self::MAX_DRAG,
+            )
         } else {
             (0., 0.)
         }
@@ -23,8 +31,8 @@ impl Stick {
         self.direction.filter(|&dir| dir < 4)
     }
     pub fn drag(&mut self, x: f32, y: f32) {
-        if self.direction == Some(4) {
-            let scale = 1f32.min(38. / x.hypot(y).max(1.));
+        if self.dragging() {
+            let scale = 1f32.min(Self::MAX_DRAG / x.hypot(y).max(1.));
             self.offset = (x * scale, y * scale);
         }
     }
@@ -89,12 +97,15 @@ fn grip_travel_and_release() {
         direction: Some(4),
         ..Default::default()
     };
+    stick.drag(-19., 0.);
+    assert_eq!(stick.deflection(), (-0.5, 0.));
     stick.drag(60., 80.);
-    let (x, y) = stick.grip();
-    assert!((x.hypot(y) - 38.).abs() < 0.01);
+    let (x, y) = stick.deflection();
+    assert!((x.hypot(y) - 1.).abs() < 0.01);
+    assert!((stick.offset.0.hypot(stick.offset.1) - 38.).abs() < 0.01);
     stick.stop();
     stick.drag(10., 10.);
-    assert_eq!(stick.grip(), (0., 0.));
+    assert_eq!(stick.deflection(), (0., 0.));
 }
 
 #[test]
@@ -121,7 +132,7 @@ fn arrow_feedback_only_during_button_hold() {
     for dir in 0..4 {
         s.begin_hold(dir).unwrap();
         assert_eq!(s.stick.held_arrow(), Some(dir));
-        assert_eq!(s.stick.grip(), (0., 0.));
+        assert_eq!(s.stick.deflection(), (0., 0.));
         s.stick.stop();
         assert_eq!(s.stick.held_arrow(), None);
     }
