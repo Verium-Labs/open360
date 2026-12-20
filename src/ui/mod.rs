@@ -16,7 +16,7 @@ mod scenes;
 mod toolbar;
 mod view;
 use crate::{
-    app::{Open360, Preview, Readback},
+    app::{Open360, Readback},
     camera,
 };
 use nsh_core::{

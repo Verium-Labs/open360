@@ -222,7 +222,45 @@ struct Camera {
       memcpy(data, &v, n);
     return ok;
   }
-  bool start(HWND owner, bool capture = true) {
+  bool configure(ICaptureGraphBuilder2 *builder, unsigned height, unsigned fps) {
+    Ref<IAMStreamConfig> config;
+    // DirectShow inserts a Smart Tee when there is no dedicated preview pin.
+    if (FAILED(builder->FindInterface(&PIN_CATEGORY_PREVIEW, &MEDIATYPE_Video,
+                                      source.p, IID_IAMStreamConfig, config.out())) &&
+        FAILED(builder->FindInterface(&PIN_CATEGORY_CAPTURE, &MEDIATYPE_Video,
+                                      source.p, IID_IAMStreamConfig, config.out())))
+      return false;
+    int count = 0, bytes = 0;
+    VIDEO_STREAM_CONFIG_CAPS caps = {};
+    if (FAILED(config->GetNumberOfCapabilities(&count, &bytes)) ||
+        bytes != sizeof(caps))
+      return false;
+    const LONGLONG interval = 10000000 / fps;
+    for (int i = 0; i < count; ++i) {
+      AM_MEDIA_TYPE *type = nullptr;
+      if (config->GetStreamCaps(i, &type, (BYTE *)&caps) != S_OK || !type)
+        continue;
+      bool applied = false;
+      if (type->formattype == FORMAT_VideoInfo && type->pbFormat &&
+          type->cbFormat >= sizeof(VIDEOINFOHEADER)) {
+        auto info = (VIDEOINFOHEADER *)type->pbFormat;
+        if (info->bmiHeader.biWidth == (LONG)(height * 16 / 9) &&
+            std::abs(info->bmiHeader.biHeight) == (LONG)height &&
+            caps.MinFrameInterval <= interval + 500 &&
+            caps.MaxFrameInterval >= interval - 500) {
+          info->AvgTimePerFrame = std::max(caps.MinFrameInterval,
+              std::min(caps.MaxFrameInterval, interval));
+          applied = config->SetFormat(type) == S_OK;
+        }
+      }
+      CoTaskMemFree(type->pbFormat);
+      if (type->pUnk) type->pUnk->Release();
+      CoTaskMemFree(type);
+      if (applied) return true;
+    }
+    return false;
+  }
+  bool start(HWND owner, unsigned height, unsigned fps, bool capture = true) {
     Ref<IBaseFilter> filter;
     Ref<ICaptureGraphBuilder2> builder;
     if (FAILED(CoCreateInstance(CLSID_FilterGraph, nullptr,
@@ -232,7 +270,8 @@ struct Camera {
                                 CLSCTX_INPROC_SERVER, IID_ICaptureGraphBuilder2,
                                 builder.out())) ||
         FAILED(builder->SetFiltergraph(graph.p)) ||
-        FAILED(graph->AddFilter(source.p, L"Link")))
+        FAILED(graph->AddFilter(source.p, L"Link")) ||
+        !configure(builder.p, height, fps))
       return false;
     if (capture && SUCCEEDED(CoCreateInstance(grabberClass, nullptr,
           CLSCTX_INPROC_SERVER, IID_IBaseFilter, filter.out())) &&
@@ -243,7 +282,7 @@ struct Camera {
         stop();
         builder.reset();
         filter.reset();
-        return start(owner, false);
+        return start(owner, height, fps, false);
       }
     } else {
       recorder.grabber.reset();
@@ -299,11 +338,11 @@ Camera *camera_open(unsigned wanted, unsigned *actual) {
 int transfer(Camera *c, int w, int u, int s, void *d, int n) {
   return !c->io(w, u, s, d, n);
 }
-int preview_start(Camera *c, void *w) {
+int preview_start(Camera *c, void *w, unsigned height, unsigned fps) {
   DWORD pid = 0;
   if (!GetWindowThreadProcessId((HWND)w, &pid) || pid != GetCurrentProcessId())
     return 1;
-  if (c->start((HWND)w))
+  if (c->start((HWND)w, height, fps))
     return 0;
   c->stop();
   return 1;

@@ -18,6 +18,27 @@ impl Open360 {
     pub(crate) fn preview(&self) -> Preview {
         self.preview
     }
+    pub(crate) fn preview_format(&self) -> (u32, u32) {
+        self.preview_format
+    }
+
+    pub(crate) fn can_change_format(&self) -> bool {
+        self.preview != Preview::Opening && !self.recording()
+    }
+
+    /// Return whether the view needs to reopen the stream.
+    pub(crate) fn select_format(&mut self, format: (u32, u32)) -> bool {
+        if !self.can_change_format() || self.preview_format == format {
+            return false;
+        }
+        self.preview_format = format;
+        if !self.preview.is_live() {
+            return false;
+        }
+        self.toggle_preview();
+        true
+    }
+
     pub(crate) fn mirrored(&self) -> bool {
         self.mirrored
     }
@@ -93,6 +114,7 @@ impl Open360 {
                     "Preview on"
                 }
             }
+            4 => "Preview format unavailable",
             2 => "Allow camera access, then click Preview again",
             3 => "Camera access denied in System Settings",
             _ => "Preview unavailable. Check access or close other camera apps.",
@@ -100,6 +122,18 @@ impl Open360 {
         .into();
     }
 }
+#[test]
+fn format_selection_does_not_open_preview_or_change_an_inflight_request() {
+    let mut app = Open360::new(true);
+    assert_eq!(app.preview_format(), (1080, 30));
+    assert!(!app.select_format((720, 25)));
+    assert_eq!(app.preview, Preview::Closed);
+    assert_eq!(app.preview_format(), (720, 25));
+    app.preview = Preview::Opening;
+    assert!(!app.select_format((2160, 24)));
+    assert_eq!(app.preview_format(), (720, 25));
+}
+
 #[test]
 fn demo_preview_stays_closed_without_connecting() {
     let mut app = Open360::new(true);

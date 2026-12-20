@@ -121,7 +121,7 @@ void preview_stop(void *token) {
   });
 }
 
-int preview_start(void *view, void **token, uint32_t port) {
+int preview_start(void *view, void **token, uint32_t port, uint32_t height, uint32_t fps) {
   NSView *parent = (__bridge NSView *)view;
   if (!parent.window.isVisible)
     return 1;
@@ -166,8 +166,28 @@ int preview_start(void *view, void **token, uint32_t port) {
   if (![next canAddInput:input])
     return 1;
   [next addInput:input];
-  if ([next canSetSessionPreset:AVCaptureSessionPreset1280x720])
-    next.sessionPreset = AVCaptureSessionPreset1280x720;
+  AVCaptureDeviceFormat *chosen = nil;
+  CMTime duration = CMTimeMake(1, fps);
+  for (AVCaptureDeviceFormat *format in link.formats) {
+    CMVideoDimensions size = CMVideoFormatDescriptionGetDimensions(format.formatDescription);
+    if (size.height != (int)height || size.width != (int)height * 16 / 9) continue;
+    for (AVFrameRateRange *range in format.videoSupportedFrameRateRanges) {
+      // USB cameras may report nominal 30 fps as 29.97.
+      if (range.minFrameRate > fps + 0.05 || range.maxFrameRate < fps - 0.05) continue;
+      chosen = format;
+      duration = CMTimeMaximum(range.minFrameDuration, CMTimeMinimum(duration, range.maxFrameDuration));
+      break;
+    }
+    if (chosen) break;
+  }
+  if (!chosen) return 4;
+  if (![link lockForConfiguration:NULL]) return 1;
+  [next beginConfiguration];
+  link.activeFormat = chosen;
+  link.activeVideoMinFrameDuration = duration;
+  link.activeVideoMaxFrameDuration = duration;
+  [link unlockForConfiguration];
+  [next commitConfiguration];
   AVCaptureVideoPreviewLayer *layer = [AVCaptureVideoPreviewLayer layerWithSession:next];
   if (layer.connection.isVideoMirroringSupported) {
     layer.connection.automaticallyAdjustsVideoMirroring = NO;
