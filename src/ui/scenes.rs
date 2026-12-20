@@ -102,17 +102,17 @@ fn edit(ui: Ui) -> impl IntoElement {
 fn tile(ui: Ui, i: usize) -> impl IntoElement {
     let selected = move || ui.read(|s| s.selected() == Some(i));
     let thumb = move || ui.thumbnail(i);
-    let thumbnail = view()
-        .size(px(49.))
-        .bg(rgb(crate::ui::palette().tinted))
+    const SIZE: f32 = 49.;
+    let colors = crate::ui::palette();
+    let thumbnail = super::buttons::tile_artwork(SIZE, SIZE, colors.tinted)
         .rounded(px(10.))
         .overflow_hidden()
-        .border_1()
+        .border_2()
         .border_color(move || {
             rgb(if selected() {
-                crate::ui::palette().accent
+                colors.accent
             } else {
-                crate::ui::palette().tinted
+                colors.tinted
             })
         })
         .items_center()
@@ -123,24 +123,24 @@ fn tile(ui: Ui, i: usize) -> impl IntoElement {
                 text((i + 1).to_string())
                     .text_size(px(23.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(move || {
-                        rgb(if selected() {
-                            crate::ui::palette().accent
-                        } else {
-                            crate::ui::palette().muted
-                        })
-                    })
+                    .text_color(rgb(colors.muted))
             },
         ))
         .child(when(
             move || thumb().is_some(),
             move || {
-                image(move || thumb().unwrap_or_else(|| "".into()))
+                view()
                     .size_full()
-                    .rounded(px(9.))
+                    .child(
+                        image(move || thumb().unwrap_or_else(|| "".into()))
+                            .size_full()
+                            .rounded(px(8.)),
+                    )
+                    .child(super::buttons::tile_overlay(8.))
             },
         ));
-    button(68.)
+    nsh_base::button()
+        .group()
         .w(px(57.))
         .flex_none()
         .gap(px(4.))
@@ -181,7 +181,6 @@ pub fn scenes(ui: Ui) -> impl IntoElement {
     let removing = move || ui.read(|s| s.removing());
     let editing = move || ui.read(|s| s.editing_name().is_some());
     let normal = move || !editing() && !removing();
-    let help = "Use + to save a scene. Click to apply or right-click for more options.";
     let heading = view()
         .flex_row()
         .items_center()
@@ -191,23 +190,6 @@ pub fn scenes(ui: Ui) -> impl IntoElement {
             text(crate::ui::tr("Scene presets"))
                 .text_size(px(14.))
                 .text_color(rgb(crate::ui::palette().text)),
-        )
-        .child(
-            button(11.)
-                .size(px(11.))
-                .rounded_full()
-                .border_1()
-                .border_color(rgb(crate::ui::palette().subtle))
-                .items_center()
-                .justify_center()
-                .accessibility_label(crate::ui::tr("Scene preset help"))
-                .tooltip(super::buttons::hint(help))
-                .on_press(move || ui.update(|s| s.status = help.into()))
-                .child(
-                    text("?")
-                        .text_size(px(9.))
-                        .text_color(rgb(crate::ui::palette().muted)),
-                ),
         )
         .child(view().flex_1())
         .child(when(normal, move || {

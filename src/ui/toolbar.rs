@@ -1,5 +1,5 @@
 use super::Ui;
-use super::buttons::{button, hover, pressed};
+use super::buttons::{button, checkable, hover, pressed, switch};
 use nsh_base::popover;
 use nsh_core::{element::ImageSrc, prelude::*};
 
@@ -102,7 +102,7 @@ fn settings(ui: Ui, host: ElementRef) -> impl IntoElement {
         .trigger(
             view()
                 .focusable(true)
-                .rounded(px(7.))
+                .rounded_e(px(10.))
                 .transition()
                 .duration(90.)
                 .hover(hover)
@@ -110,7 +110,7 @@ fn settings(ui: Ui, host: ElementRef) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .child(
-                    view().w(px(65.)).items_center().justify_center().child(
+                    view().w(px(66.)).items_center().justify_center().child(
                         text(move || {
                             ui.read(|s| {
                                 let (height, fps) = s.preview_format();
@@ -121,7 +121,6 @@ fn settings(ui: Ui, host: ElementRef) -> impl IntoElement {
                         .text_color(rgb(super::palette().muted)),
                     ),
                 )
-                .child(divider())
                 .child(arrow()),
         )
         .child(
@@ -155,7 +154,7 @@ fn settings(ui: Ui, host: ElementRef) -> impl IntoElement {
 }
 
 fn flip_button(ui: Ui, on: impl Fn() -> bool + Copy + 'static) -> impl IntoElement {
-    button(194.)
+    checkable(AccessibilityRole::Switch, super::tr("Horizontal Flip"), on)
         .w(px(194.))
         .h(px(44.))
         .px(px(16.))
@@ -164,42 +163,13 @@ fn flip_button(ui: Ui, on: impl Fn() -> bool + Copy + 'static) -> impl IntoEleme
         .justify_between()
         .rounded(px(12.))
         .bg(rgb(crate::ui::palette().selected))
-        .on_press(move || ui.update(|s| s.flip()))
+        .on_press(move |_: &()| ui.update(|s| s.flip()))
         .child(
             text(crate::ui::tr("Horizontal Flip"))
                 .text_size(px(13.))
                 .text_color(rgb(crate::ui::palette().text)),
         )
-        .child(
-            view()
-                .w(px(32.))
-                .h(px(18.))
-                .rounded_full()
-                .bg_linear_to_r()
-                .gradient_from(move || {
-                    rgb(if on() {
-                        crate::ui::palette().accent_start
-                    } else {
-                        crate::ui::palette().border
-                    })
-                })
-                .gradient_to(move || {
-                    rgb(if on() {
-                        crate::ui::palette().accent_end
-                    } else {
-                        crate::ui::palette().border
-                    })
-                })
-                .child(
-                    view()
-                        .absolute()
-                        .top(px(2.))
-                        .left(move || px(if on() { 16. } else { 2. }))
-                        .size(px(14.))
-                        .rounded_full()
-                        .bg(rgb(crate::ui::palette().text)),
-                ),
-        )
+        .child(switch(on))
 }
 
 fn choose_microphone(ui: Ui) {
@@ -237,6 +207,8 @@ fn mic_button(ui: Ui, enabled: bool) -> impl IntoElement {
         )
     };
     button(35.)
+        .rounded(px(0.))
+        .rounded_s(px(10.))
         .w(px(35.))
         .h_full()
         .items_center()
@@ -261,6 +233,8 @@ fn microphone(ui: Ui) -> impl IntoElement {
         .child(divider())
         .child(
             button(26.)
+                .rounded(px(0.))
+                .rounded_e(px(10.))
                 .w(px(26.))
                 .h_full()
                 .accessibility_label(super::tr("Choose microphone"))
@@ -311,6 +285,8 @@ pub fn camera_buttons(ui: Ui, host: ElementRef) -> impl IntoElement {
                 .items_center()
                 .child(
                     button(36.)
+                        .rounded(px(0.))
+                        .rounded_s(px(10.))
                         .w(px(36.))
                         .h_full()
                         .flex_row()

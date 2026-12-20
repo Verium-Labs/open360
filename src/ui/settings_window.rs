@@ -34,16 +34,14 @@ pub fn show(ui: Ui) {
 }
 
 pub fn launcher(ui: Ui) -> impl IntoElement {
-    view().absolute().right(px(36.)).child(
-        button(32.)
-            .size(px(32.))
-            .items_center()
-            .justify_center()
-            .accessibility_label(tr("Settings"))
-            .tooltip(super::buttons::hint("Settings"))
-            .on_press(move || show(ui))
-            .child(icon(GEAR, 18.)),
-    )
+    button(32.)
+        .size(px(32.))
+        .items_center()
+        .justify_center()
+        .accessibility_label(tr("Settings"))
+        .tooltip(super::buttons::hint("Settings"))
+        .on_press(move || show(ui))
+        .child(icon(GEAR, 18.))
 }
 
 pub fn window(ui: Ui) -> impl IntoElement {
@@ -273,8 +271,10 @@ fn general(ui: Ui) -> impl IntoElement {
                     .map(|(theme, label)| {
                         let p = palette();
                         let selected = prefs.theme == theme;
-                        button(125.)
-                            .w(px(125.))
+                        const WIDTH: f32 = 125.;
+                        nsh_base::button()
+                            .group()
+                            .w(px(WIDTH))
                             .items_center()
                             .gap(px(7.))
                             .accessibility_label(tr(label))
@@ -286,12 +286,15 @@ fn general(ui: Ui) -> impl IntoElement {
                                 view()
                                     .w_full()
                                     .h(px(94.))
+                                    .transition()
+                                    .duration(90.)
+                                    .group_active(|s| s.scale(super::buttons::press_scale(WIDTH)))
                                     .direction(nsh_core::element::LayoutDirection::Ltr)
                                     .flex_row()
                                     .rounded(px(10.))
                                     .overflow_hidden()
                                     .border_2()
-                                    .border_color(rgb(if selected { p.text } else { p.panel }))
+                                    .border_color(rgb(if selected { p.accent } else { p.panel }))
                                     .children([false, true].map(|right| {
                                         let light = theme == Theme::Light
                                             || (theme == Theme::Auto && right);
@@ -324,7 +327,8 @@ fn general(ui: Ui) -> impl IntoElement {
                                                     .child(view().flex_1().bg(rgb(sample.panel))),
                                             )
                                         }
-                                    })),
+                                    }))
+                                    .child(super::buttons::tile_overlay(8.)),
                             )
                             .child(
                                 text(tr(label))

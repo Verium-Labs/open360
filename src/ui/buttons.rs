@@ -6,11 +6,48 @@ pub fn hover(style: StyleRefinement) -> StyleRefinement {
 }
 
 // Scale around the center without changing layout or distorting the contents.
+pub fn press_scale(span: f32) -> f32 {
+    1. - 4. / span.max(20.)
+}
+
+// Apply feedback only to the artwork. Filtering the whole tile can shift its pixels.
+pub fn tile_artwork(width: f32, height: f32, background: u32) -> View {
+    let fill = |factor: f32| {
+        let mut color = rgb(background);
+        color.r = (color.r * factor).min(1.);
+        color.g = (color.g * factor).min(1.);
+        color.b = (color.b * factor).min(1.);
+        color
+    };
+    view()
+        .w(px(width))
+        .h(px(height))
+        .transition()
+        .duration(90.)
+        .bg(fill(1.))
+        .group_hover(|s| s.bg(fill(1.05)))
+        .group_active(|s| s.bg(fill(0.95)).scale(press_scale(width)))
+}
+
+// Photos and multi-color previews need feedback over the entire image.
+pub fn tile_overlay(radius: f32) -> View {
+    view()
+        .absolute()
+        .inset_0()
+        .rounded(px(radius))
+        .pointer_events(PointerEvents::None)
+        .transition()
+        .duration(90.)
+        .bg(rgba(0x00000000))
+        .group_hover(|s| s.bg(rgba(0xffffff0d)))
+        .group_active(|s| s.bg(rgba(0x0000000d)))
+}
+
 pub fn pressed(span: f32) -> impl FnOnce(StyleRefinement) -> StyleRefinement {
     move |style| {
         style
             .bg(rgb(crate::ui::palette().pressed))
-            .scale(1. - 4. / span.max(20.))
+            .scale(press_scale(span))
     }
 }
 
@@ -39,5 +76,63 @@ pub fn hint(label: &'static str) -> nsh_base::TooltipElement {
             text(crate::ui::tr(label))
                 .text_size(px(12.))
                 .text_color(rgb(crate::ui::palette().text)),
+        )
+}
+
+pub fn info(label: &'static str) -> impl IntoElement {
+    text("ⓘ")
+        .text_size(px(12.))
+        .text_color(rgb(crate::ui::palette().subtle))
+        .label(crate::ui::tr(label))
+        .tooltip(hint(label))
+}
+
+pub fn checkable(
+    role: AccessibilityRole,
+    label: String,
+    checked: impl Fn() -> bool + 'static,
+) -> View {
+    view()
+        .focusable(true)
+        .role(role)
+        .label(label)
+        .accessibility_state(move || nsh_core::AccessibilityState {
+            checked: Some(if checked() {
+                nsh_core::Checked::True
+            } else {
+                nsh_core::Checked::False
+            }),
+            ..Default::default()
+        })
+}
+
+pub fn switch(on: impl Fn() -> bool + Copy + 'static) -> impl IntoElement {
+    view()
+        .w(px(32.))
+        .h(px(18.))
+        .rounded_full()
+        .bg_linear_to_r()
+        .gradient_from(move || {
+            rgb(if on() {
+                crate::ui::palette().accent_start
+            } else {
+                crate::ui::palette().border
+            })
+        })
+        .gradient_to(move || {
+            rgb(if on() {
+                crate::ui::palette().accent_end
+            } else {
+                crate::ui::palette().border
+            })
+        })
+        .child(
+            view()
+                .absolute()
+                .top(px(2.))
+                .left(move || px(if on() { 16. } else { 2. }))
+                .size(px(14.))
+                .rounded_full()
+                .bg(rgb(crate::ui::palette().text)),
         )
 }

@@ -178,9 +178,7 @@ fn controller(compact: Signal<bool>, style: Signal<u64>) -> impl IntoElement {
                         rgb(crate::ui::palette().muted)
                     })
                     .truncate(),
-                )
-                .child(ui.styled(move || super::settings_window::launcher(ui)))
-                .child(ui.styled(move || super::floating::launcher(compact))),
+                ),
         )
         .child(preview(ui, host))
         .child(bar);
@@ -194,7 +192,7 @@ fn controller(compact: Signal<bool>, style: Signal<u64>) -> impl IntoElement {
                 || cfg!(windows),
                 || view().h(px(38.)).flex_none().window_drag(true),
             ))
-            .child(device::device(ui))
+            .child(device::device(ui, compact))
             .child(
                 scroll().flex_1().child(
                     view()

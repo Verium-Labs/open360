@@ -1,4 +1,4 @@
-use super::buttons::button;
+use super::buttons::{button, checkable, switch};
 use super::{ImageSrc, Ui, gimbal};
 use crate::app::Panel;
 use crate::settings::{LIMITS, NAMES, active};
@@ -110,13 +110,17 @@ fn setting(ui: Ui, i: usize) -> impl IntoElement {
     let enabled = move || ui.read(|s| s.available(i));
     let (_, hi) = LIMITS[i];
     let on = move || ui.read(|s| s.values()[i] == hi);
-    button(228.)
-        .h(px(44.))
+    let row = if i == 14 {
+        view().focusable(true).role(AccessibilityRole::Button)
+    } else {
+        checkable(AccessibilityRole::Switch, crate::ui::tr(NAMES[i]), on)
+    };
+    row.h(px(44.))
         .flex_row()
         .items_center()
         .justify_between()
         .disabled(move || !enabled())
-        .on_press(move || ui.update(move |s| s.toggle_setting(i)))
+        .on_press(move |_: &()| ui.update(move |s| s.toggle_setting(i)))
         .child(
             view()
                 .flex_row()
@@ -129,12 +133,7 @@ fn setting(ui: Ui, i: usize) -> impl IntoElement {
                 )
                 .child(when(
                     move || i == 15,
-                    || {
-                        text("ⓘ")
-                            .text_size(px(12.))
-                            .text_color(rgb(crate::ui::palette().subtle))
-                            .tooltip(super::buttons::hint("High dynamic range"))
-                    },
+                    || super::buttons::info("High dynamic range"),
                 )),
         )
         .child(when(
@@ -157,39 +156,7 @@ fn setting(ui: Ui, i: usize) -> impl IntoElement {
                 .text_color(rgb(crate::ui::palette().muted))
             },
         ))
-        .child(when(
-            move || enabled() && i != 14,
-            move || {
-                view()
-                    .w(px(32.))
-                    .h(px(18.))
-                    .rounded_full()
-                    .bg_linear_to_r()
-                    .gradient_from(move || {
-                        rgb(if on() {
-                            crate::ui::palette().accent_start
-                        } else {
-                            crate::ui::palette().border
-                        })
-                    })
-                    .gradient_to(move || {
-                        rgb(if on() {
-                            crate::ui::palette().accent_end
-                        } else {
-                            crate::ui::palette().border
-                        })
-                    })
-                    .child(
-                        view()
-                            .absolute()
-                            .top(px(2.))
-                            .left(move || px(if on() { 16. } else { 2. }))
-                            .size(px(14.))
-                            .rounded_full()
-                            .bg(rgb(crate::ui::palette().text)),
-                    )
-            },
-        ))
+        .child(when(move || enabled() && i != 14, move || switch(on)))
 }
 
 fn chevron(angle: f32, tint: impl Fn() -> u32 + Copy + 'static) -> impl IntoElement {
@@ -211,58 +178,68 @@ fn chevron(angle: f32, tint: impl Fn() -> u32 + Copy + 'static) -> impl IntoElem
 }
 
 fn header(ui: Ui, panel: Panel) -> impl IntoElement {
+    const CHEVRON_WIDTH: f32 = 20.;
+    const DIVIDER_GAP: f32 = 14.;
+    const RESET_SIZE: f32 = 32.;
     let framing = panel == Panel::Framing;
     let open = move || ui.read(|s| s.panel() == Some(panel));
-    let toggle = move || ui.update(move |s| s.toggle_panel(panel));
+    let label = crate::ui::tr(if framing { "View" } else { "Image" });
     view()
-        .flex_row()
-        .items_center()
+        .w_full()
         .h(px(64.))
+        .justify_center()
         .child(
-            button(164.)
-                .flex_1()
-                .h_full()
-                .items_start()
-                .justify_center()
-                .on_press(toggle)
-                .child(
-                    text(crate::ui::tr(if framing { "View" } else { "Image" }))
-                        .text_size(px(14.))
-                        .text_color(rgb(crate::ui::palette().text)),
-                ),
-        )
-        .child(when(open, move || {
             view()
+                .w_full()
+                .h_full()
                 .flex_row()
                 .items_center()
+                .focusable(true)
+                .role(AccessibilityRole::Button)
+                .label(label.clone())
+                .accessibility_state(move || nsh_core::AccessibilityState {
+                    expanded: Some(open()),
+                    ..Default::default()
+                })
+                .on_press(move |_: &()| ui.update(move |s| s.toggle_panel(panel)))
                 .child(
-                    button(28.)
-                        .size(px(28.))
-                        .items_center()
-                        .justify_center()
-                        .accessibility_label(crate::ui::tr("Reset"))
-                        .on_press(move || {
-                            ui.update(move |s| s.reset_controls(panel))
-                        })
-                        .child(svg(nsh_core::element::ImageSrc::svg_markup(
-                            r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#85888c" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 2.5v3h3 M2.5 5.5a5.5 5.5 0 1 1 0 5"/></svg>"##
-                        )).size(px(16.))),
+                    text(label)
+                        .flex_1()
+                        .text_size(px(14.))
+                        .text_color(rgb(crate::ui::palette().text)),
                 )
-                .child(view().w(px(1.)).h(px(12.)).mx(px(14.)).bg(rgb(crate::ui::palette().selected)))
-        }))
-        .child(
-            button(64.)
-                .w(px(20.))
-                .h_full()
-                .items_center()
-                .justify_center()
-                .on_press(toggle)
+                .child(when(open, || {
+                    view()
+                        .w(px(1.))
+                        .h(px(12.))
+                        .ml(px(RESET_SIZE + DIVIDER_GAP))
+                        .mr(px(DIVIDER_GAP))
+                        .bg(rgb(crate::ui::palette().selected))
+                }))
                 .child(
                     view()
+                        .w(px(CHEVRON_WIDTH))
+                        .items_center()
+                        .pointer_events(PointerEvents::None)
                         .rotate(move || deg(if open() { 0. } else { 180. }))
                         .child(chevron(0., || crate::ui::palette().subtle)),
                 ),
         )
+        // Keep Reset outside the toggle's event path.
+        .child(when(open, move || {
+            button(RESET_SIZE)
+                .absolute()
+                .right(px(CHEVRON_WIDTH + 2. * DIVIDER_GAP + 1.))
+                .size(px(RESET_SIZE))
+                .items_center()
+                .justify_center()
+                .accessibility_label(crate::ui::tr("Reset"))
+                .tooltip(super::buttons::hint("Reset"))
+                .on_press(move || ui.update(move |s| s.reset_controls(panel)))
+                .child(svg(nsh_core::element::ImageSrc::svg_markup(
+                    r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#85888c" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 2.5v3h3 M2.5 5.5a5.5 5.5 0 1 1 0 5"/></svg>"##
+                )).size(px(16.)))
+        }))
 }
 
 fn thumbstick(ui: Ui) -> impl IntoElement {

@@ -25,23 +25,23 @@ const LINK: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="82" height
 <circle cx="23" cy="17" r="1.5" fill="#d0e7f2"/>
 <circle cx="39" cy="19" r="1.4" fill="#76d2c3"/>
 </svg>"##;
-const REFRESH: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18"><path d="M3 7a6.3 6.3 0 1 1 0 4M3 3v4h4" stroke="#95999d" fill="none" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
 
-pub fn device(ui: Ui) -> impl IntoElement {
+pub fn device(ui: Ui, compact: Signal<bool>) -> impl IntoElement {
     let connected = move || ui.read(|s| s.connected());
     view()
         .flex_none()
         .flex_row()
         .items_center()
         .h(px(92.))
-        .px(px(24.))
+        .pl(px(24.))
+        .pr(px(16.))
         .bg(rgb(crate::ui::palette().panel))
         .border_b_1()
         .border_b_color(rgb(crate::ui::palette().selected))
         .child(svg(ImageSrc::svg_markup(LINK)).w(px(40.)).h(px(49.)))
         .child(
             view()
-                .ml(px(24.))
+                .ml(px(14.))
                 .flex_1()
                 .justify_center()
                 .gap(px(3.))
@@ -77,14 +77,6 @@ pub fn device(ui: Ui) -> impl IntoElement {
                         ),
                 ),
         )
-        .child(
-            super::buttons::button(24.)
-                .size(px(24.))
-                .items_center()
-                .justify_center()
-                .accessibility_label(crate::ui::tr("Refresh"))
-                .tooltip(super::buttons::hint("Refresh"))
-                .on_press(move || ui.update(|s| s.reconnect()))
-                .child(svg(ImageSrc::svg_markup(REFRESH)).size(px(16.))),
-        )
+        .child(super::floating::launcher(compact))
+        .child(super::settings_window::launcher(ui))
 }
