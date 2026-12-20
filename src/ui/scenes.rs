@@ -1,6 +1,7 @@
+use super::buttons::button;
 use super::{Open360, Ui, photos};
 use crate::presets::MAX_NAME_CHARS;
-use nsh_base::{button, input};
+use nsh_base::input;
 use nsh_core::{
     element::desktop::{MenuItem, popup_menu},
     prelude::*,
@@ -24,7 +25,7 @@ fn menu(ui: Ui, i: usize) {
         MenuItem::new("Apply preset")
             .disabled(!connected)
             .on_select(move || ui.update(|s| s.recall(i))),
-        MenuItem::new("Rename…").on_select(move || ui.update(|s| s.rename(i))),
+        MenuItem::new("Rename").on_select(move || ui.update(|s| s.rename(i))),
         MenuItem::new("Update from camera")
             .disabled(!connected)
             .on_select(move || ui.update(|s| s.update_camera(i))),
@@ -40,7 +41,7 @@ fn menu(ui: Ui, i: usize) {
                     }
                 })
             }),
-        MenuItem::new("Choose image…").on_select(move || photos::choose(ui, i)),
+        MenuItem::new("Choose image").on_select(move || photos::choose(ui, i)),
     ];
     if photo {
         items.push(
@@ -48,21 +49,19 @@ fn menu(ui: Ui, i: usize) {
         );
     }
     items.push(MenuItem::separator());
-    items.push(
-        MenuItem::new("Delete preset…").on_select(move || ui.update(|s| s.request_delete(i))),
-    );
+    items
+        .push(MenuItem::new("Delete preset").on_select(move || ui.update(|s| s.request_delete(i))));
     drop(popup_menu(items));
 }
 
 fn action(label: &'static str, color: u32, callback: impl Fn() + 'static) -> impl IntoElement {
-    button()
+    button(20. + label.len() as f32 * 7.)
         .px(px(10.))
         .h(px(26.))
         .rounded(px(7.))
         .justify_center()
         .items_center()
         .bg(rgb(SURFACE))
-        .active(|s| s.opacity(0.7))
         .on_press(callback)
         .child(text(label).text_color(rgb(color)).text_size(px(13.)))
 }
@@ -98,19 +97,6 @@ fn edit(ui: Ui) -> impl IntoElement {
 fn tile(ui: Ui, i: usize) -> impl IntoElement {
     let selected = move || ui.read(|s| s.selected() == Some(i));
     let thumb = move || ui.thumbnail(i);
-    let frame = move || {
-        ui.read(|s| {
-            let v = s
-                .presets()
-                .get(i)
-                .map(|p| p.values)
-                .unwrap_or(crate::settings::DEFAULT);
-            let side = 34. * 100. / v[2] as f32;
-            let x = (48. - side) * (0.5 + v[0] as f32 / 1044000.);
-            let y = (48. - side) * (0.5 - v[1] as f32 / 720000.);
-            (x, y, side)
-        })
-    };
     let thumbnail = view()
         .size(px(49.))
         .bg(rgb(0x173b38))
@@ -120,19 +106,15 @@ fn tile(ui: Ui, i: usize) -> impl IntoElement {
         .border_color(move || rgb(if selected() { MINT } else { 0x30504e }))
         .items_center()
         .justify_center()
-        .child(
-            view()
-                .absolute()
-                .left(move || px(frame().0))
-                .top(move || px(frame().1))
-                .size(move || px(frame().2))
-                .rounded(px(3.))
-                .border_1()
-                .border_color(rgb(0x89c9be))
-                .items_center()
-                .justify_center()
-                .child(view().size(px(4.)).rounded_full().bg(rgb(MINT))),
-        )
+        .child(when(
+            move || thumb().is_none(),
+            move || {
+                text((i + 1).to_string())
+                    .text_size(px(23.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(move || rgb(if selected() { MINT } else { 0xbce0d9 }))
+            },
+        ))
         .child(when(
             move || thumb().is_some(),
             move || {
@@ -141,7 +123,7 @@ fn tile(ui: Ui, i: usize) -> impl IntoElement {
                     .rounded(px(9.))
             },
         ));
-    view()
+    button(68.)
         .w(px(57.))
         .flex_none()
         .gap(px(4.))
@@ -167,11 +149,9 @@ fn tile(ui: Ui, i: usize) -> impl IntoElement {
 }
 
 pub fn scenes(ui: Ui) -> impl IntoElement {
-    let selected = move || ui.read(|s| s.selected());
     let removing = move || ui.read(|s| s.removing());
     let editing = move || ui.read(|s| s.editing_name().is_some());
     let normal = move || !editing() && !removing();
-    let options = move || selected().is_some() && normal();
     let help = "Use + to save a scene. Click to apply or right-click for more options.";
     let heading = view()
         .flex_row()
@@ -184,52 +164,30 @@ pub fn scenes(ui: Ui) -> impl IntoElement {
                 .text_color(rgb(LIGHT)),
         )
         .child(
-            view()
+            button(11.)
                 .size(px(11.))
                 .rounded_full()
                 .border_1()
                 .border_color(rgb(0x9ba5ad))
                 .items_center()
                 .justify_center()
-                .label("Scene preset help")
+                .accessibility_label("Scene preset help")
                 .tooltip(text(help))
                 .on_press(move || ui.update(|s| s.status = help.into()))
                 .child(text("?").text_size(px(9.)).text_color(rgb(0xb9c0c6))),
         )
         .child(view().flex_1())
         .child(when(normal, move || {
-            view()
+            button(20.)
                 .size(px(20.))
                 .items_center()
                 .justify_center()
-                .label("Add scene")
+                .accessibility_label("Add scene")
                 .tooltip(text("Add scene"))
                 .on_press(move || ui.update(Open360::start_new))
                 .child(view().w(px(13.)).h(px(1.)).bg(rgb(MUTED)))
                 .child(view().absolute().h(px(13.)).w(px(1.)).bg(rgb(MUTED)))
         }));
-    let selected_actions = move || {
-        view()
-            .flex_row()
-            .gap(px(6.))
-            .child(action("Update", LIGHT, move || {
-                ui.update(|s| {
-                    if let Some(i) = s.selected() {
-                        s.update_camera(i)
-                    }
-                })
-            }))
-            .child(action("Delete", RED, move || {
-                if let Some(i) = selected() {
-                    ui.update(|s| s.request_delete(i))
-                }
-            }))
-            .child(action("•••", LIGHT, move || {
-                if let Some(i) = selected() {
-                    menu(ui, i)
-                }
-            }))
-    };
     let confirm = move || {
         view()
             .gap(px(8.))
@@ -269,7 +227,7 @@ pub fn scenes(ui: Ui) -> impl IntoElement {
     };
     view()
         .flex_none()
-        .h(move || px(if options() { 190. } else { 154. }))
+        .h(px(154.))
         .bg(rgb(0x222528))
         .border_b_1()
         .border_b_color(rgb(0x333638))
@@ -291,7 +249,4 @@ pub fn scenes(ui: Ui) -> impl IntoElement {
             move || !editing() && !removing() && ui.read(|s| !s.presets().is_empty()),
             move || view().px(px(20.)).child(tiles()),
         ))
-        .child(when(options, move || {
-            view().px(px(24.)).child(selected_actions())
-        }))
 }

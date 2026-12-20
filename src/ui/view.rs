@@ -11,12 +11,13 @@ use nsh_platform_macos as platform;
 use nsh_platform_windows as platform;
 
 #[cfg(target_os = "macos")]
-fn logo(size: u32) -> ImageSrc {
-    let pixels = ::image::load_from_memory(include_bytes!("../../assets/Open360.png"))
-        .expect("embedded app icon")
-        .thumbnail(size, size)
-        .into_rgba8();
-    ImageSrc::rgba(pixels.width(), pixels.height(), pixels.into_raw())
+#[allow(unsafe_code)]
+fn dock_visible(visible: bool) {
+    unsafe extern "C" {
+        fn controller_set_dock_visible(visible: bool);
+    }
+    // The native bridge queues the policy change on AppKit's main thread.
+    unsafe { controller_set_dock_visible(visible) }
 }
 
 pub(crate) fn toggle(ui: Ui, host: ElementRef) {
@@ -113,30 +114,46 @@ fn controller() -> impl IntoElement {
     let window = desktop::current_window();
     on_key("mod+w", move |_| window.close());
     let width = signal(940f32);
+    const PREVIEW: f32 = 199.;
+    const MODES: f32 = 4. * 84.;
+    const TOOLS: f32 = 206.;
+    const GAP: f32 = 12.;
+    let stacked = move || width.get() < PREVIEW + GAP + MODES;
     let bar = view()
-        .h(px(117.))
+        .h(move || px(if stacked() { 156. } else { 117. }))
         .flex_shrink_0()
         .on_layout(move |b: &nsh_core::Bounds<nsh_core::Points>| width.set(b.size.width.0))
         .child(
             view()
                 .absolute()
-                .left(px(0.))
-                .top(px(32.))
+                .left(move || {
+                    px(if stacked() {
+                        (width.get() - PREVIEW) / 2.
+                    } else {
+                        0.
+                    })
+                })
+                .top(move || px(if stacked() { 12. } else { 32. }))
                 .child(toolbar::camera_buttons(ui, host)),
         )
+        .child(
+            view()
+                .absolute()
+                .left(move || {
+                    px(if stacked() {
+                        0.
+                    } else {
+                        (2. * (PREVIEW + GAP) + MODES - width.get()).max(0.)
+                    })
+                })
+                .right(px(0.))
+                .top(move || px(if stacked() { 40. } else { 0. }))
+                .items_center()
+                .child(modes::modes())
+                .pointer_events(PointerEvents::None),
+        )
         .child(when(
-            move || width.get() >= 810.,
-            || {
-                view()
-                    .absolute()
-                    .inset_0()
-                    .items_center()
-                    .child(modes::modes())
-                    .pointer_events(PointerEvents::None)
-            },
-        ))
-        .child(when(
-            move || width.get() >= 450.,
+            move || width.get() >= MODES + 2. * (TOOLS + GAP),
             || {
                 view()
                     .absolute()
@@ -175,7 +192,11 @@ fn controller() -> impl IntoElement {
         .w(px(276.))
         .flex_shrink_0()
         .bg(rgb(0x222528))
-        .child(view().h(px(41.)).window_drag(true))
+        // Windows draws the system caption buttons over the top right of the client area.
+        .child(when(
+            || cfg!(windows),
+            || view().h(px(38.)).flex_none().window_drag(true),
+        ))
         .child(device::device(ui))
         .child(
             scroll().flex_1().child(
@@ -203,15 +224,23 @@ pub fn App() -> impl IntoElement {
             if let Some(window) = current.get() {
                 window.focus()
             } else {
+                dock_visible(true);
                 open.set(true)
             }
         };
         desktop::on_reopen(show);
-        desktop::set_tray(desktop::tray().icon(logo(44)).tooltip("open360").menu([
-            desktop::MenuItem::new("Show open360").on_select(show),
-            desktop::MenuItem::separator(),
-            desktop::MenuItem::new("Quit open360").on_select(desktop::quit),
-        ]));
+        desktop::set_tray(
+            desktop::tray()
+                .icon(ImageSrc::svg_markup(include_str!(
+                    "../../assets/MenuBar.svg"
+                )))
+                .tooltip("open360")
+                .menu([
+                    desktop::MenuItem::new("Show open360").on_select(show),
+                    desktop::MenuItem::separator(),
+                    desktop::MenuItem::new("Quit open360").on_select(desktop::quit),
+                ]),
+        );
     }
     #[cfg(windows)]
     desktop::set_quit_mode(QuitMode::LastWindowClosed);
@@ -230,6 +259,8 @@ pub fn App() -> impl IntoElement {
         .on_open_change(move |e| {
             if !e.open {
                 current.replace(None);
+                #[cfg(target_os = "macos")]
+                dock_visible(false);
             }
             open.set(e.open);
         })
@@ -245,8 +276,6 @@ pub fn run() -> std::process::ExitCode {
         platform::AppOptions {
             title: "open360".into(),
             size: (1340, 840),
-            #[cfg(target_os = "macos")]
-            activation_policy: platform::ActivationPolicy::Accessory,
             #[cfg(windows)]
             app_id: "local.frame.link".into(),
             ..Default::default()

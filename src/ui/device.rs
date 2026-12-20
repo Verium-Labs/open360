@@ -43,7 +43,8 @@ pub fn device(ui: Ui) -> impl IntoElement {
             view()
                 .ml(px(24.))
                 .flex_1()
-                .gap(px(10.))
+                .justify_center()
+                .gap(px(3.))
                 .child(
                     text("Insta360 Link")
                         .text_color(rgb(0xc3c7cd))
@@ -77,11 +78,11 @@ pub fn device(ui: Ui) -> impl IntoElement {
                 ),
         )
         .child(
-            view()
+            super::buttons::button(24.)
                 .size(px(24.))
                 .items_center()
                 .justify_center()
-                .label("Refresh")
+                .accessibility_label("Refresh")
                 .tooltip(text("Refresh"))
                 .on_press(move || ui.update(|s| s.reconnect()))
                 .child(svg(ImageSrc::svg_markup(REFRESH)).size(px(16.))),

@@ -31,7 +31,7 @@ impl Open360 {
         }
         let old = self.v;
         for (i, d) in [x, -y].into_iter().enumerate() {
-            self.v[i] = (self.v[i] + (d * 300.).round() as i32)
+            self.v[i] = (self.v[i] + (d * 150.).round() as i32)
                 .clamp(if i == 1 { -252000 } else { LIMITS[i].0 }, LIMITS[i].1);
         }
         if self.v != old {
@@ -99,7 +99,7 @@ fn nudges_respect_dead_zone_and_keep_tilt_above_park() {
     assert_eq!(s.v, initial);
     s.stick.offset = (24., -24.);
     s.nudge();
-    assert_eq!(&s.v[..2], &[7200, 7200]);
+    assert_eq!(&s.v[..2], &[3600, 3600]);
     s.v[0] = LIMITS[0].1 - 1;
     s.v[1] = -251999;
     s.stick.offset = (24., 24.);

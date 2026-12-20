@@ -1,7 +1,8 @@
+use super::buttons::button;
 use super::{Ui, gimbal};
 use crate::app::Panel;
 use crate::settings::{LIMITS, NAMES, active};
-use nsh_base::{SliderValue, button, slider};
+use nsh_base::{SliderValue, slider};
 use nsh_core::{element::desktop::current_window, prelude::*};
 
 const RULE: u32 = 0x323538;
@@ -100,7 +101,7 @@ fn setting(ui: Ui, i: usize) -> impl IntoElement {
     let enabled = move || ui.read(|s| s.available(i));
     let (_, hi) = LIMITS[i];
     let on = move || ui.read(|s| s.values()[i] == hi);
-    button()
+    button(228.)
         .h(px(44.))
         .flex_row()
         .items_center()
@@ -185,7 +186,7 @@ fn header(ui: Ui, panel: Panel) -> impl IntoElement {
         .items_center()
         .h(px(64.))
         .child(
-            button()
+            button(164.)
                 .flex_1()
                 .h_full()
                 .items_start()
@@ -202,7 +203,7 @@ fn header(ui: Ui, panel: Panel) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .child(
-                    button()
+                    button(28.)
                         .size(px(28.))
                         .items_center()
                         .justify_center()
@@ -217,7 +218,7 @@ fn header(ui: Ui, panel: Panel) -> impl IntoElement {
                 .child(view().w(px(1.)).h(px(12.)).mx(px(14.)).bg(rgb(RULE)))
         }))
         .child(
-            button()
+            button(64.)
                 .w(px(20.))
                 .h_full()
                 .items_center()
@@ -292,7 +293,7 @@ fn framing(ui: Ui) -> impl IntoElement {
         // Check the limit only after reading its current position.
         let disabled = move || ui.read(|s| !s.available(2));
         let tint = move || rgb(if disabled() { 0x505458 } else { TEXT });
-        button()
+        button(40.)
             .size(px(40.))
             .items_center()
             .justify_center()

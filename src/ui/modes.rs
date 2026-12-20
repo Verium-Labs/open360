@@ -21,7 +21,6 @@ pub fn modes() -> impl IntoElement {
     view()
         .flex_row()
         .pt(px(21.))
-        .gap(px(8.))
         .pointer_events(PointerEvents::None)
         .children(
             [
@@ -37,7 +36,7 @@ pub fn modes() -> impl IntoElement {
                     ""
                 };
                 view()
-                    .w(px(90.))
+                    .w(px(84.))
                     .gap(px(8.))
                     .items_center()
                     .child(
