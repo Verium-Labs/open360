@@ -1,10 +1,14 @@
 # Open360 Link
 
-Portable Rust and Native Shell controller for the original Insta360 Link (USB 2e1a / 4c01). This is an independent early build for Apple Silicon macOS and x64 Windows. The new Windows capture and device controls still need a Windows build and hardware test.
+Rust and Native Shell controller for the original Insta360 Link (USB 2e1a / 4c01). This is an independent early build for Apple Silicon macOS and x64 Windows. The new Windows capture and device controls still need a Windows build and hardware test.
 
 ## Getting started
 
-Extract the archive into a writable folder in your own account. The app can also read a legacy Open 360.presets.json or Frame.presets.json when the new file is absent. Keep your existing preset file or open360.presets.json beside `Open360 Link.app` or `Open360 Link.exe`. Double-click the app. No installer, administrative privileges, login item, account, driver replacement, or service is required. The Mac app is locally signed. The Windows executable is unsigned.
+**macOS** — Open `Open360 Link.dmg`, drag Open360 Link onto Applications, then eject the disk image. Launch Open360 Link from Applications. The app is locally signed and has not been notarized.
+
+**Windows** — Extract the archive into a writable folder in your account and double-click `Open360 Link.exe`. The executable is unsigned.
+
+Scenes and preferences are stored per user in `~/Library/Application Support/Open360 Link/` on macOS and `%APPDATA%\Open360 Link\` on Windows. When `scenes.json` is absent, the app imports the first legacy file it finds in that folder, then beside the app if necessary. It checks `open360.presets.json`, `Open 360.presets.json` and `Frame.presets.json` in that order. The original stays untouched. If you move the app, copy the old file into the data folder before first launch.
 
 On macOS, Open360 Link shows a monochrome menu bar icon and appears in the Dock while its window is open or minimized. The window and menu bar share one process. The red close button or Command-W closes the window, stops preview and releases the camera. The Dock icon disappears and the menu bar stays available. Choose Show Open360 Link to bring the window forward or start a fresh controller with Preview off. Save preset edits before closing. Choose Quit Open360 Link or use Command-Q in the window to exit completely. Minimizing keeps the controller running.
 
@@ -35,12 +39,14 @@ Click the hexagon next to the toolbar button, or press Command+, on macOS or Ctr
 - Open View and drag the center or press and hold an arrow to pan and tilt. Use + and − for zoom. Start Preview or an active camera stream before adjusting or saving framing.
 - Under Image, green Exposure, White balance and Auto Focus switches mean automatic mode. Turn one off to reveal manual settings. Shutter shows the camera's raw value. Changes are sent on slider release. Click the anti-flicker value to cycle modes. The section reset restores Open360 Link's defaults for that section.
 - Click a scene to recall it. Use +, type a short name and press Return to save current settings. Right-click a scene and choose Update from camera to save live settings immediately. Check the message above the preview. If the camera is parked, Open360 Link keeps the previous framing and saves available image settings.
-- Scenes show their position number unless you set a thumbnail. Right-click to rename, delete, or change a thumbnail. Choose Use preview frame during a live preview or Choose image for a local file. Updating settings keeps the current thumbnail. Names, settings and optional thumbnails are stored unencrypted in the preset file. Keep it private.
-- Copy open360.presets.json with the app to move between computers. Quit before replacing it. The bundled presets were sampled from the original controller. There is no ongoing sync or automatic change to the original application's preset file.
+- Scenes show their position number unless you set a thumbnail. Right-click to rename, delete, or change a thumbnail. Choose Use preview frame during a live preview or Choose image for a local file. Updating settings keeps the current thumbnail. Names, settings and optional thumbnails are stored unencrypted. Keep them private.
+- To move scenes between computers, quit the app and copy `scenes.json` together with the `thumbnails/` folder. Back up any existing scenes first. Copy `preferences.json` separately if you also want your app settings.
 
 ## Building
 
-Use Rust 1.100.1 or later. On macOS with Xcode run `sh packaging/mac.sh`. On Windows use the MSVC Rust toolchain, Visual Studio C++ tools and Windows SDK. Run `cargo build --release --locked` and copy `target/release/open360.exe` to a writable folder as `Open360 Link.exe`. Run `cargo test --release` for offline tests. The ignored hardware_presets test temporarily changes a live camera and requires an active stream. Only run it when it is safe to change the image.
+Use Rust 1.100.1 or later. On macOS with Xcode, run `sh packaging/mac.sh` for the app alone or `sh packaging/dmg.sh` to build the app and verify `dist/Open360 Link.dmg`. The latter uses built-in macOS tools and a saved Finder layout. It runs without a graphical session.
+
+On Windows use the MSVC Rust toolchain, Visual Studio C++ tools and Windows SDK. Run `cargo build --release --locked` and copy `target/release/open360.exe` to a writable folder as `Open360 Link.exe`. Run `cargo test --release` for offline tests. The ignored hardware_presets test temporarily changes a live camera and requires an active stream. Only run it when it is safe to change the image.
 
 The interface uses the Rust API of Native Shell 0.10.1 with the native macOS and Windows backends. Its JavaScript runtime and shader effects are disabled. The main build uses published Cargo dependencies. No framework checkout or prototype build is required.
 
@@ -53,7 +59,7 @@ The macOS backend uses IOKit and AVFoundation. Windows uses DirectShow, IAMCamer
 The application is a single binary crate. Keep control rules in [settings](src/settings.rs), where they can be tested without opening a camera. The order of the 17 values is shared by the device register table and existing preset files. Changing that order requires a migration.
 
 - [Camera](src/camera.rs) reads and applies controls. [Registers](src/camera/registers.rs) encodes device messages. [FFI](src/camera/ffi.rs) owns native handles from `mac.m` and `win.cpp`. The [window](src/ui/view.rs) also calls a macOS function to change Dock visibility.
-- [Presets](src/presets.rs) validates settings and handles the portable JSON format, legacy names and file replacement. A save checks for external edits before replacing the file. Concurrent writers can still race, so use one controller per preset file.
+- [Presets](src/presets.rs) stores versioned JSON with stable scene IDs and named camera controls. Each optional thumbnail references a 144 × 144 PNG named by its SHA-256 digest. Saves lock `scenes.lock`, check for external edits, write new images, atomically replace the JSON, then remove unused images.
 - [App](src/app.rs) coordinates camera controls, [preview](src/app/preview.rs), [scene operations](src/app/scenes.rs) and [delayed verification](src/app/readback.rs). Controller tests can use demo mode without a window or camera.
 - [UI](src/ui/mod.rs) owns window state, thumbnail caching, input callbacks and timers. It forwards actions to the controller and schedules the readbacks the controller requests.
 
