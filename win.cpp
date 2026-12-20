@@ -248,8 +248,8 @@ struct Camera {
             std::abs(info->bmiHeader.biHeight) == (LONG)height &&
             caps.MinFrameInterval <= interval + 500 &&
             caps.MaxFrameInterval >= interval - 500) {
-          info->AvgTimePerFrame = std::max(caps.MinFrameInterval,
-              std::min(caps.MaxFrameInterval, interval));
+          info->AvgTimePerFrame = std::max<LONGLONG>(caps.MinFrameInterval,
+              std::min<LONGLONG>(caps.MaxFrameInterval, interval));
           applied = config->SetFormat(type) == S_OK;
         }
       }
