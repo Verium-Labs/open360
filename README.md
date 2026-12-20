@@ -1,12 +1,12 @@
 # Open360 Link
 
-Rust and Native Shell controller for the original Insta360 Link (USB 2e1a / 4c01). This is an independent early build for Apple Silicon macOS and x64 Windows. The new Windows capture and device controls still need a Windows build and hardware test.
+Rust and Native Shell controller for the original Insta360 Link (USB 2e1a / 4c01). This is an independent alpha build for Apple Silicon macOS and x64 Windows. The new Windows capture and device controls still need a Windows build and hardware test.
 
 ## Getting started
 
-**macOS** — Open `Open360 Link.dmg`, drag Open360 Link onto Applications, then eject the disk image. Launch Open360 Link from Applications. The app is locally signed and has not been notarized.
+**macOS** — Open the downloaded DMG, drag Open360 Link onto Applications, then eject the disk image. Launch Open360 Link from Applications. The app is locally signed and has not been notarized.
 
-**Windows** — Extract the archive into a writable folder in your account and double-click `Open360 Link.exe`. The executable is unsigned.
+**Windows** — Run the x64 `Setup.exe` download. It installs Open360 Link for your account under `%LOCALAPPDATA%\Programs\Open360 Link` and adds a Start menu entry. The desktop shortcut is optional. Quit the app before running a newer installer. Removing the app from Installed apps preserves your settings and scenes. For a standalone copy, extract the portable ZIP and open `Open360 Link.exe`. Both versions use the same per-user data. Windows builds are unsigned.
 
 Scenes and preferences are stored per user in `~/Library/Application Support/Open360 Link/` on macOS and `%APPDATA%\Open360 Link\` on Windows. When `scenes.json` is absent, the app imports the first legacy file it finds in that folder, then beside the app if necessary. It checks `open360.presets.json`, `Open 360.presets.json` and `Frame.presets.json` in that order. The original stays untouched. If you move the app, copy the old file into the data folder before first launch.
 
@@ -46,7 +46,7 @@ Click the hexagon next to the toolbar button, or press Command+, on macOS or Ctr
 
 Use Rust 1.100.1 or later. On macOS with Xcode, run `sh packaging/mac.sh` for the app alone or `sh packaging/dmg.sh` to build the app and verify `dist/Open360 Link.dmg`. The latter uses built-in macOS tools and a saved Finder layout. It runs without a graphical session.
 
-On Windows use the MSVC Rust toolchain, Visual Studio C++ tools and Windows SDK. Run `cargo build --release --locked` and copy `target/release/open360.exe` to a writable folder as `Open360 Link.exe`. Run `cargo test --release` for offline tests. The ignored hardware_presets test temporarily changes a live camera and requires an active stream. Only run it when it is safe to change the image.
+On Windows use the MSVC Rust toolchain, Visual Studio C++ tools and Windows SDK. Run `cargo build --release --locked` for the executable alone. To create both Windows downloads in `dist`, install Inno Setup 6.3 or later and run `.\packaging\windows.ps1` from PowerShell. Run `cargo test --release` for offline tests. The ignored hardware_presets test temporarily changes a live camera and requires an active stream. Only run it when it is safe to change the image.
 
 The interface uses the Rust API of Native Shell 0.10.1 with the native macOS and Windows backends. Its JavaScript runtime and shader effects are disabled. The main build uses published Cargo dependencies. No framework checkout or prototype build is required.
 
@@ -94,3 +94,9 @@ target/metal-memory
 The probe clears the same 64×64 texture 60 times, waiting for each command to finish. It samples the process footprint, the macOS graphics ledger and Metal's currentAllocatedSize in MiB. These counters overlap. Read each column separately.
 
 On an M3 Pro, the graphics ledger rose from 0.09 to 107.72 MiB on the first clear, stayed flat through clear 60 and dropped to 1.48 MiB after two idle seconds. Metal reported 0.94 MiB allocated during the clears. This transient cost can appear even at a fixed window size. When investigating a leak, compare idle footprints after repeated resize cycles on the same machine.
+
+## Alpha releases
+
+CI checks both platforms on pushes and pull requests. The Windows job tests a silent install, reinstall, optional desktop shortcut, uninstall and data preservation on a clean runner.
+
+To publish an alpha, update the Cargo version and lockfile, check the Windows version resource and macOS bundle version, then push a matching tag such as `v0.1.0-alpha.1` on the tested commit. Both platform jobs must pass before GitHub creates a prerelease with the Apple Silicon DMG, Windows x64 installer and portable ZIP. Branch pushes and pull requests never publish a release.

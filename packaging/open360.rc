@@ -1,7 +1,7 @@
 1 ICON "assets/Open360.ico"
 1 VERSIONINFO
-FILEVERSION 0,1,0,0
-PRODUCTVERSION 0,1,0,0
+FILEVERSION 0,1,0,1
+PRODUCTVERSION 0,1,0,1
 FILEOS 0x40004
 FILETYPE 1
 BEGIN
@@ -10,11 +10,11 @@ BEGIN
   BLOCK "040904B0"
   BEGIN
    VALUE "FileDescription", "Open360 Link\0"
-   VALUE "FileVersion", "0.1.0\0"
+   VALUE "FileVersion", "0.1.0-alpha.1\0"
    VALUE "InternalName", "Open360 Link\0"
    VALUE "OriginalFilename", "Open360 Link.exe\0"
    VALUE "ProductName", "Open360 Link\0"
-   VALUE "ProductVersion", "0.1.0\0"
+   VALUE "ProductVersion", "0.1.0-alpha.1\0"
   END
  END
  BLOCK "VarFileInfo"

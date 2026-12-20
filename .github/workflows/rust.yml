@@ -1,6 +1,10 @@
 name: Rust
 
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
 
 permissions:
   contents: read
@@ -28,3 +32,54 @@ jobs:
       - name: Build and verify macOS disk image
         if: runner.os == 'macOS'
         run: sh packaging/dmg.sh
+      - name: Build and verify Windows installer and portable ZIP
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --version=6.7.1 --yes --no-progress
+            if ($LASTEXITCODE) { throw 'Inno Setup installation failed.' }
+          }
+          ./packaging/windows.ps1
+          ./packaging/test-windows.ps1
+      - name: Stage versioned release files
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[] | select(.name == "open360") | .version')
+          [[ "$GITHUB_REF_NAME" == "v$version" && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+$ ]]
+          mkdir release
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            test "$(uname -m)" = arm64
+            cp "dist/Open360 Link.dmg" "release/Open360-Link-$version-macOS-arm64.dmg"
+          else
+            cp "dist/Open360-Link-$version-Windows-x64-Setup.exe" "dist/Open360-Link-$version-Windows-x64-Portable.zip" release/
+          fi
+      - uses: actions/upload-artifact@v7
+        if: github.ref_type == 'tag'
+        with:
+          name: release-${{ runner.os }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 1
+
+  prerelease:
+    if: github.ref_type == 'tag'
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release
+      - name: Publish alpha downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --latest=false \
+            --title "Open360 Link $GITHUB_REF_NAME" --generate-notes \
+            --notes "Early alpha for testing. The macOS app is locally signed and unnotarized. Windows builds are unsigned." \
+            release/*.dmg release/*-Setup.exe release/*-Portable.zip
