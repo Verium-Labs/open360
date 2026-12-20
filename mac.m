@@ -48,6 +48,16 @@ int transfer(LinkHandle h, int write, int unit, int sel, void *buf, int len) {
 void camera_close(LinkHandle h) { (*h)->Release(h); }
 #import <AVFoundation/AVFoundation.h>
 #import <AppKit/AppKit.h>
+
+void controller_set_dock_visible(bool visible) {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [NSApp setActivationPolicy:visible ? NSApplicationActivationPolicyRegular
+                                      : NSApplicationActivationPolicyAccessory];
+    if (visible)
+      [NSApp activateIgnoringOtherApps:YES];
+  });
+}
+
 // Owned by one PreviewTarget. The engine can drop a pending preview before it
 // receives the result of the main-thread mount, including during window close.
 @interface Open360Preview : NSObject

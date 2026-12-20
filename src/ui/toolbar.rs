@@ -1,5 +1,6 @@
+use super::buttons::{button, hover, pressed};
 use super::{Preview, Ui};
-use nsh_base::{button, popover};
+use nsh_base::popover;
 use nsh_core::{element::ImageSrc, prelude::*};
 
 fn icon(path: &str, muted: bool) -> impl IntoElement {
@@ -28,9 +29,18 @@ fn settings(ui: Ui) -> impl IntoElement {
     popover()
         .placement(Placement::Top)
         .offset(px(4.))
-        .trigger(view().focusable(true).child(arrow()))
+        .trigger(
+            view()
+                .focusable(true)
+                .rounded(px(7.))
+                .transition()
+                .duration(90.)
+                .hover(hover)
+                .active(pressed(36.))
+                .child(arrow()),
+        )
         .child(
-            button()
+            button(160.)
                 .w(px(160.))
                 .h(px(52.))
                 .px(px(16.))
@@ -121,7 +131,7 @@ pub fn camera_buttons(ui: Ui, host: ElementRef) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .child(
-                    button()
+                    button(102.)
                         .h_full()
                         .flex_row()
                         .items_center()
