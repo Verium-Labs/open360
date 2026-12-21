@@ -27,26 +27,30 @@ impl Pane {
         let p = palette();
         let checked = move || self.state().speed == Some(value);
         let disabled = move || self.state().speed.is_none();
-        button(105.)
+        checkable(AccessibilityRole::Radio, tr(name), checked)
             .h(px(26.))
             .gap(px(7.))
             .flex_row()
             .items_center()
-            .accessibility_label(tr(name))
             .disabled(disabled)
-            .on_press(move || self.send(Change::Speed(value)))
+            .on_press(move |_: &()| self.send(Change::Speed(value)))
             .child(
                 view()
                     .size(px(16.))
                     .rounded_full()
                     .border_1()
+                    .transition()
+                    .duration(140.)
                     .border_color(move || rgb(if checked() { p.accent } else { p.border }))
                     .bg(move || rgb(if checked() { p.accent } else { p.control }))
                     .items_center()
                     .justify_center()
-                    .child(when(checked, move || {
-                        view().size(px(8.)).rounded_full().bg(rgb(p.panel))
-                    })),
+                    .child(
+                        super::buttons::indicator(checked)
+                            .size(px(8.))
+                            .rounded_full()
+                            .bg(rgb(p.panel)),
+                    ),
             )
             .child(
                 text(tr(name))
@@ -74,16 +78,20 @@ impl Pane {
                             .size(px(15.))
                             .rounded(px(3.))
                             .border_1()
+                            .transition()
+                            .duration(140.)
                             .border_color(move || rgb(if checked() { p.accent } else { p.border }))
                             .bg(move || rgb(if checked() { p.accent } else { p.control }))
                             .items_center()
                             .justify_center()
-                            .child(when(checked, move || {
-                                text("✓")
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(rgb(p.panel))
-                                    .text_size(px(12.))
-                            })),
+                            .child(
+                                super::buttons::indicator(checked).child(
+                                    text("✓")
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(rgb(p.panel))
+                                        .text_size(px(12.)),
+                                ),
+                            ),
                     )
                     .child(
                         text(tr(name))
@@ -219,6 +227,8 @@ pub(super) fn pane(ui: Ui) -> impl IntoElement {
                 )
                 .child(
                     view()
+                        .role(AccessibilityRole::Radiogroup)
+                        .label(tr("Tracking Speed"))
                         .flex_row()
                         .gap(px(28.))
                         .child(pane.speed(0, "Quick"))

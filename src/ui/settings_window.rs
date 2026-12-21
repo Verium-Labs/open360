@@ -214,52 +214,6 @@ fn general(ui: Ui) -> impl IntoElement {
         .1;
     let body = view()
         .gap(px(25.))
-        .child(field("Language", language.into(), DOWN, move || {
-            drop(desktop::popup_menu(
-                LANGUAGES
-                    .map(|(code, name)| {
-                        desktop::MenuItem::new(name)
-                            .checked(name == language)
-                            .on_select(move || {
-                                preferences::update(|p| p.language = code.into());
-                                ui.style.update(|n| *n += 1);
-                            })
-                    })
-                    .to_vec(),
-            ));
-        }))
-        .child(dynamic(move || {
-            revision.get();
-            view()
-                .gap(px(25.))
-                .child(folder("Screenshot Save Location", true, revision))
-                .child(folder("Recording Save Location", false, revision))
-                .child(field(
-                    "Recording Format",
-                    preferences::get().format,
-                    DOWN,
-                    move || {
-                        let formats = if cfg!(windows) {
-                            vec!["mp4"]
-                        } else {
-                            vec!["mp4", "mov"]
-                        };
-                        drop(desktop::popup_menu(
-                            formats
-                                .into_iter()
-                                .map(|fmt| {
-                                    desktop::MenuItem::new(fmt)
-                                        .checked(preferences::get().format == fmt)
-                                        .on_select(move || {
-                                            preferences::update(|p| p.format = fmt.into());
-                                            revision.update(|n| *n += 1);
-                                        })
-                                })
-                                .collect::<Vec<_>>(),
-                        ));
-                    },
-                ))
-        }))
         .child(
             view().gap(px(12.)).child(heading("Appearance")).child(
                 view().flex_row().gap(px(12.)).children(
@@ -339,6 +293,52 @@ fn general(ui: Ui) -> impl IntoElement {
                 ),
             ),
         )
+        .child(field("Language", language.into(), DOWN, move || {
+            drop(desktop::popup_menu(
+                LANGUAGES
+                    .map(|(code, name)| {
+                        desktop::MenuItem::new(name)
+                            .checked(name == language)
+                            .on_select(move || {
+                                preferences::update(|p| p.language = code.into());
+                                ui.style.update(|n| *n += 1);
+                            })
+                    })
+                    .to_vec(),
+            ));
+        }))
+        .child(dynamic(move || {
+            revision.get();
+            view()
+                .gap(px(25.))
+                .child(folder("Screenshot Save Location", true, revision))
+                .child(folder("Recording Save Location", false, revision))
+                .child(field(
+                    "Recording Format",
+                    preferences::get().format,
+                    DOWN,
+                    move || {
+                        let formats = if cfg!(windows) {
+                            vec!["mp4"]
+                        } else {
+                            vec!["mp4", "mov"]
+                        };
+                        drop(desktop::popup_menu(
+                            formats
+                                .into_iter()
+                                .map(|fmt| {
+                                    desktop::MenuItem::new(fmt)
+                                        .checked(preferences::get().format == fmt)
+                                        .on_select(move || {
+                                            preferences::update(|p| p.format = fmt.into());
+                                            revision.update(|n| *n += 1);
+                                        })
+                                })
+                                .collect::<Vec<_>>(),
+                        ));
+                    },
+                ))
+        }))
         .child(heading(concat!("Open360 Link ", env!("CARGO_PKG_VERSION"))));
     #[cfg(updater)]
     if crate::updates::ready() {

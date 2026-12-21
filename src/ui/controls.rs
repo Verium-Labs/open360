@@ -1,4 +1,4 @@
-use super::buttons::{button, checkable, switch};
+use super::buttons::{button, checkable, fixed_button, press_content, switch};
 use super::{ImageSrc, Ui, gimbal};
 use crate::app::Panel;
 use crate::settings::{LIMITS, NAMES, active};
@@ -179,7 +179,7 @@ fn chevron(angle: f32, tint: impl Fn() -> u32 + Copy + 'static) -> impl IntoElem
 
 fn header(ui: Ui, panel: Panel) -> impl IntoElement {
     const CHEVRON_WIDTH: f32 = 20.;
-    const DIVIDER_GAP: f32 = 14.;
+    const RESET_GAP: f32 = 8.;
     const RESET_SIZE: f32 = 32.;
     let framing = panel == Panel::Framing;
     let open = move || ui.read(|s| s.panel() == Some(panel));
@@ -208,14 +208,6 @@ fn header(ui: Ui, panel: Panel) -> impl IntoElement {
                         .text_size(px(14.))
                         .text_color(rgb(crate::ui::palette().text)),
                 )
-                .child(when(open, || {
-                    view()
-                        .w(px(1.))
-                        .h(px(12.))
-                        .ml(px(RESET_SIZE + DIVIDER_GAP))
-                        .mr(px(DIVIDER_GAP))
-                        .bg(rgb(crate::ui::palette().selected))
-                }))
                 .child(
                     view()
                         .w(px(CHEVRON_WIDTH))
@@ -229,7 +221,7 @@ fn header(ui: Ui, panel: Panel) -> impl IntoElement {
         .child(when(open, move || {
             button(RESET_SIZE)
                 .absolute()
-                .right(px(CHEVRON_WIDTH + 2. * DIVIDER_GAP + 1.))
+                .right(px(CHEVRON_WIDTH + RESET_GAP))
                 .size(px(RESET_SIZE))
                 .items_center()
                 .justify_center()
@@ -372,7 +364,7 @@ pub fn joystick(ui: Ui) -> View {
             })
             .rotate(move || deg(highlighted().unwrap_or_default() as f32 * 90.)),
     );
-    for (dir, (x, y)) in [(106., 64.), (64., 106.), (22., 64.), (64., 22.)]
+    for (dir, (x, y)) in [(113., 64.), (64., 113.), (15., 64.), (64., 15.)]
         .into_iter()
         .enumerate()
     {
@@ -408,20 +400,19 @@ fn framing(ui: Ui) -> impl IntoElement {
                 crate::ui::palette().muted
             })
         };
-        button(40.)
+        fixed_button()
+            .rounded_full()
             .size(px(40.))
             .items_center()
             .justify_center()
             .disabled(disabled)
             .on_press(move || ui.update(move |s| s.zoom(delta)))
             .child(
-                view()
+                press_content(40.)
                     .size(px(14.))
                     .rounded_full()
                     .border_1()
                     .border_color(tint)
-                    .items_center()
-                    .justify_center()
                     .child(view().w(px(7.)).h(px(1.)).bg(tint))
                     .child(when(
                         move || delta > 0,
@@ -443,6 +434,7 @@ fn framing(ui: Ui) -> impl IntoElement {
                 .w(px(40.))
                 .h(px(120.))
                 .rounded_full()
+                .overflow_hidden()
                 .bg(rgb(crate::ui::palette().control))
                 .items_center()
                 .justify_between()
