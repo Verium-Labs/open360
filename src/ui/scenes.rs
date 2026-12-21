@@ -99,12 +99,12 @@ fn edit(ui: Ui) -> impl IntoElement {
         )
 }
 
-fn tile(ui: Ui, i: usize) -> impl IntoElement {
+pub(super) fn tile(ui: Ui, i: usize, compact: bool) -> impl IntoElement {
     let selected = move || ui.read(|s| s.selected() == Some(i));
     let thumb = move || ui.thumbnail(i);
-    const SIZE: f32 = 49.;
+    let size = if compact { 38. } else { 49. };
     let colors = crate::ui::palette();
-    let thumbnail = super::buttons::tile_artwork(SIZE, SIZE, colors.tinted)
+    let thumbnail = super::buttons::tile_artwork(size, size, colors.tinted)
         .rounded(px(10.))
         .overflow_hidden()
         .border_2()
@@ -139,42 +139,45 @@ fn tile(ui: Ui, i: usize) -> impl IntoElement {
                     .child(super::buttons::tile_overlay(8.))
             },
         ));
-    nsh_base::button()
+    let tile = nsh_base::button()
         .group()
         .w(px(57.))
         .flex_none()
-        .gap(px(4.))
+        .gap(px(if compact { 2. } else { 4. }))
         .items_center()
-        .on_press(move || ui.update(|s| s.recall(i)))
-        .on_context_menu(move |_: &ContextMenuEvent| menu(ui, i))
-        .child(thumbnail)
-        .child(
-            text(move || {
-                ui.read(|s| {
-                    s.presets()
-                        .get(i)
-                        .map(|p| {
-                            if s.demo() && matches!(p.name.as_str(), "Stand" | "Meeting") {
-                                crate::ui::tr(&p.name)
-                            } else {
-                                p.name.clone()
-                            }
-                        })
-                        .unwrap_or_default()
-                })
+        .on_press(move || ui.update(|s| s.recall(i)));
+    let tile = if compact {
+        tile
+    } else {
+        tile.on_context_menu(move |_: &ContextMenuEvent| menu(ui, i))
+    };
+    tile.child(thumbnail).child(
+        text(move || {
+            ui.read(|s| {
+                s.presets()
+                    .get(i)
+                    .map(|p| {
+                        if s.demo() && matches!(p.name.as_str(), "Stand" | "Meeting") {
+                            crate::ui::tr(&p.name)
+                        } else {
+                            p.name.clone()
+                        }
+                    })
+                    .unwrap_or_default()
             })
-            .text_color(move || {
-                rgb(if selected() {
-                    crate::ui::palette().text
-                } else {
-                    crate::ui::palette().subtle
-                })
+        })
+        .text_color(move || {
+            rgb(if selected() {
+                crate::ui::palette().text
+            } else {
+                crate::ui::palette().subtle
             })
-            .text_size(px(12.))
-            .truncate()
-            .text_center()
-            .w_full(),
-        )
+        })
+        .text_size(px(12.))
+        .truncate()
+        .text_center()
+        .w_full(),
+    )
 }
 
 pub fn scenes(ui: Ui) -> impl IntoElement {
@@ -184,7 +187,7 @@ pub fn scenes(ui: Ui) -> impl IntoElement {
     let heading = view()
         .flex_row()
         .items_center()
-        .h(px(24.))
+        .h(px(32.))
         .gap(px(5.))
         .child(
             text(crate::ui::tr("Scene presets"))
@@ -193,8 +196,8 @@ pub fn scenes(ui: Ui) -> impl IntoElement {
         )
         .child(view().flex_1())
         .child(when(normal, move || {
-            button(20.)
-                .size(px(20.))
+            button(32.)
+                .size(px(32.))
                 .items_center()
                 .justify_center()
                 .accessibility_label(crate::ui::tr("Add scene"))
@@ -251,7 +254,7 @@ pub fn scenes(ui: Ui) -> impl IntoElement {
             view().flex_row().gap(px(4.)).child(each(
                 move || ui.read(|s| (0..s.presets().len()).collect::<Vec<_>>()),
                 |i| *i,
-                move |id, _| tile(ui, id.get_untracked()),
+                move |id, _| tile(ui, id.get_untracked(), false),
             )),
         )
     };

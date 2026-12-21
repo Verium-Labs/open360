@@ -398,6 +398,8 @@ fn row(
                             view()
                                 .size(px(15.))
                                 .rounded(px(3.))
+                                .transition()
+                                .duration(140.)
                                 .border_1()
                                 .border_color(move || {
                                     rgb(if global() { p.accent } else { p.border })
@@ -405,11 +407,9 @@ fn row(
                                 .bg(move || rgb(if global() { p.accent } else { p.selected }))
                                 .items_center()
                                 .justify_center()
-                                .child(
-                                    text(move || if global() { "✓" } else { "" })
-                                        .text_size(px(12.))
-                                        .text_color(rgb(p.background)),
-                                ),
+                                .child(super::buttons::indicator(global).child(
+                                    text("✓").text_size(px(12.)).text_color(rgb(p.background)),
+                                )),
                         ),
                     ),
                 ),

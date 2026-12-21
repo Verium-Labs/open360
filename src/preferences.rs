@@ -21,6 +21,8 @@ pub struct Preferences {
     pub format: String,
     pub microphone: String,
     pub hotkeys: Bindings,
+    /// Display ID and toolbar origin in screen points.
+    pub toolbar_position: Option<(u64, f32, f32)>,
 }
 
 fn home() -> PathBuf {
@@ -39,6 +41,7 @@ impl Default for Preferences {
             format: "mp4".into(),
             microphone: String::new(),
             hotkeys: Bindings::default(),
+            toolbar_position: None,
         }
     }
 }

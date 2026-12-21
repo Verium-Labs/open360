@@ -106,33 +106,65 @@ pub fn checkable(
         })
 }
 
+pub fn fixed_button() -> ButtonElement {
+    nsh_base::button()
+        .group()
+        .transition()
+        .duration(90.)
+        .hover(hover)
+        .active(press_fill)
+}
+
+pub fn press_fill(style: StyleRefinement) -> StyleRefinement {
+    style.bg(rgb(crate::ui::palette().pressed))
+}
+
+pub fn press_content(span: f32) -> View {
+    view()
+        .items_center()
+        .justify_center()
+        .transition()
+        .duration(90.)
+        .group_active(move |s| s.scale(press_scale(span)))
+}
+
+pub fn indicator(checked: impl Fn() -> bool + Copy + 'static) -> View {
+    view()
+        .transition()
+        .duration(140.)
+        .opacity(move || if checked() { 1f32 } else { 0. })
+        .scale(move || if checked() { 1f32 } else { 0.45 })
+}
+
 pub fn switch(on: impl Fn() -> bool + Copy + 'static) -> impl IntoElement {
+    let p = crate::ui::palette();
     view()
         .w(px(32.))
         .h(px(18.))
         .rounded_full()
-        .bg_linear_to_r()
-        .gradient_from(move || {
-            rgb(if on() {
-                crate::ui::palette().accent_start
-            } else {
-                crate::ui::palette().border
-            })
-        })
-        .gradient_to(move || {
-            rgb(if on() {
-                crate::ui::palette().accent_end
-            } else {
-                crate::ui::palette().border
-            })
-        })
+        .bg(rgb(p.border))
+        .child(
+            view()
+                .absolute()
+                .inset_0()
+                .rounded_full()
+                .bg_linear_to_r()
+                .gradient_from(rgb(p.accent_start))
+                .gradient_to(rgb(p.accent_end))
+                .transition()
+                .duration(160.)
+                .opacity(move || if on() { 1f32 } else { 0. }),
+        )
         .child(
             view()
                 .absolute()
                 .top(px(2.))
-                .left(move || px(if on() { 16. } else { 2. }))
+                .left(px(2.))
+                .transition()
+                .duration(160.)
+                .translate_x(move || px(if on() { 14. } else { 0. }))
                 .size(px(14.))
                 .rounded_full()
-                .bg(rgb(crate::ui::palette().text)),
+                .bg(rgb(p.text)),
         )
 }

@@ -51,7 +51,7 @@ pub fn mode_row(ui: Ui, compact: bool) -> impl IntoElement {
     let anchor = element_ref();
     view()
         .flex_row()
-        .gap(px(if compact { 8. } else { GAP }))
+        .gap(px(if compact { 4. } else { GAP }))
         .children(
             [
                 (Mode::Tracking, "AI Tracking", tracking),
@@ -67,7 +67,7 @@ pub fn mode_row(ui: Ui, compact: bool) -> impl IntoElement {
                 };
                 let selected = move || ui.read(|s| s.mode == Some(mode));
                 let help = if mode == Mode::Tracking {
-                    "AI Tracking · Right-click for framing"
+                    "Tracking"
                 } else {
                     title
                 };

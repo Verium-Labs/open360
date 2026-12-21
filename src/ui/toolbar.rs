@@ -1,5 +1,5 @@
 use super::Ui;
-use super::buttons::{button, checkable, hover, pressed, switch};
+use super::buttons::{button, checkable, fixed_button, hover, press_content, press_fill, switch};
 use nsh_base::popover;
 use nsh_core::{element::ImageSrc, prelude::*};
 
@@ -16,10 +16,21 @@ fn icon(path: &str, muted: bool) -> impl IntoElement {
 }
 
 fn divider() -> impl IntoElement {
+    // Overlay the seam so the two hit areas meet and either hover hides the line.
     view()
-        .w(px(1.))
+        .w(px(0.))
         .h(px(12.))
-        .bg(rgb(crate::ui::palette().selected))
+        .pointer_events(PointerEvents::None)
+        .child(
+            view()
+                .absolute()
+                .w(px(1.))
+                .h_full()
+                .bg(rgb(crate::ui::palette().selected))
+                .transition()
+                .duration(90.)
+                .group_hover(|s| s.opacity(0.)),
+        )
 }
 
 fn arrow() -> impl IntoElement {
@@ -106,22 +117,30 @@ fn settings(ui: Ui, host: ElementRef) -> impl IntoElement {
                 .transition()
                 .duration(90.)
                 .hover(hover)
-                .active(pressed(92.))
-                .flex_row()
+                .active(press_fill)
+                .group()
+                .w(px(93.))
+                .h_full()
                 .items_center()
+                .justify_center()
                 .child(
-                    view().w(px(66.)).items_center().justify_center().child(
-                        text(move || {
-                            ui.read(|s| {
-                                let (height, fps) = s.preview_format();
-                                format!("{}{fps}", resolution(height))
-                            })
-                        })
-                        .text_size(px(12.))
-                        .text_color(rgb(super::palette().muted)),
-                    ),
-                )
-                .child(arrow()),
+                    press_content(92.)
+                        .flex_row()
+                        .items_center()
+                        .child(
+                            view().w(px(66.)).items_center().justify_center().child(
+                                text(move || {
+                                    ui.read(|s| {
+                                        let (height, fps) = s.preview_format();
+                                        format!("{}{fps}", resolution(height))
+                                    })
+                                })
+                                .text_size(px(12.))
+                                .text_color(rgb(super::palette().muted)),
+                            ),
+                        )
+                        .child(arrow()),
+                ),
         )
         .child(
             view()
@@ -214,17 +233,17 @@ fn mic_button(ui: Ui, enabled: bool) -> impl IntoElement {
             "M3 3l18 18M9 4a3 3 0 0 1 6 2v5M9 9v2a3 3 0 0 0 4 3M5 11a7 7 0 0 0 11 6M19 11l-.5 2M12 18v4m-3 0h6",
         )
     };
-    button(35.)
+    fixed_button()
         .rounded(px(0.))
         .rounded_s(px(10.))
-        .w(px(35.))
+        .w(px(36.))
         .h_full()
         .items_center()
         .justify_center()
         .accessibility_label(super::tr(label))
         .tooltip(super::buttons::hint(label))
         .on_press(move || ui.update(super::Open360::toggle_mic))
-        .child({
+        .child(press_content(35.).child({
             #[cfg(windows)]
             {
                 view()
@@ -243,12 +262,13 @@ fn mic_button(ui: Ui, enabled: bool) -> impl IntoElement {
             {
                 icon(path, !enabled)
             }
-        })
+        }))
 }
 
 fn microphone(ui: Ui) -> impl IntoElement {
     let enabled = move || ui.read(super::Open360::mic_enabled);
     view()
+        .group()
         .w(px(62.))
         .h(px(36.))
         .rounded(px(10.))
@@ -259,7 +279,7 @@ fn microphone(ui: Ui) -> impl IntoElement {
         .child(when(move || !enabled(), move || mic_button(ui, false)))
         .child(divider())
         .child(
-            button(26.)
+            fixed_button()
                 .rounded(px(0.))
                 .rounded_e(px(10.))
                 .w(px(26.))
@@ -267,14 +287,14 @@ fn microphone(ui: Ui) -> impl IntoElement {
                 .accessibility_label(super::tr("Choose microphone"))
                 .tooltip(super::buttons::hint("Choose microphone"))
                 .on_press(move || choose_microphone(ui))
-                .child(arrow()),
+                .child(press_content(26.).child(arrow())),
         )
 }
 
 pub const WIDTH: f32 = 199.;
 
 pub fn camera_buttons(ui: Ui, host: ElementRef) -> impl IntoElement {
-    let camera = view()
+    let camera = press_content(36.)
         .size(px(36.))
         .items_center()
         .justify_center()
@@ -304,6 +324,7 @@ pub fn camera_buttons(ui: Ui, host: ElementRef) -> impl IntoElement {
         .child(microphone(ui))
         .child(
             view()
+                .group()
                 .w(px(129.))
                 .h(px(36.))
                 .rounded(px(10.))
@@ -311,7 +332,7 @@ pub fn camera_buttons(ui: Ui, host: ElementRef) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .child(
-                    button(36.)
+                    fixed_button()
                         .rounded(px(0.))
                         .rounded_s(px(10.))
                         .w(px(36.))

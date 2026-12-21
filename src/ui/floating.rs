@@ -1,6 +1,6 @@
 use super::{
     Ui,
-    buttons::{button, hint},
+    buttons::{button, fixed_button, hint, press_content},
     controls, modes,
 };
 use crate::app::Panel;
@@ -10,7 +10,9 @@ use nsh_core::{
     prelude::*,
 };
 
-const WIDTH: f32 = 770.;
+const WIDTH: f32 = 657.;
+const PRESETS_WIDTH: f32 = 136.;
+const HEIGHT: f32 = 64.;
 const RESET: &str = "M4 4v5h5M4 9a8.5 8.5 0 1 1 0 6";
 
 fn icon(path: &str, size: f32) -> impl IntoElement {
@@ -22,21 +24,65 @@ fn icon(path: &str, size: f32) -> impl IntoElement {
 }
 
 fn action(label: &'static str, path: &str, size: f32) -> nsh_base::ButtonElement {
-    button(size)
+    let artwork = icon(path, if size < 40. { 16. } else { 24. });
+    let control = if size < 40. {
+        fixed_button().child(press_content(size).child(artwork))
+    } else {
+        button(size).child(artwork)
+    };
+    control
         .size(px(size))
         .items_center()
         .justify_center()
         .accessibility_label(crate::ui::tr(label))
         .tooltip(hint(label))
-        .child(icon(path, if size < 40. { 16. } else { 24. }))
 }
 
 pub fn launcher(compact: Signal<bool>) -> impl IntoElement {
     let main = desktop::current_window();
-    action("Toolbar mode", "M3 5h18v14H3zM6 14h12v2H6z", 32.).on_press(move || {
-        compact.set(true);
-        main.hide();
+    action("Toolbar mode", "M3 5h18v14H3zM6 14h12v2H6z", 32.)
+        .rounded(px(7.))
+        .on_press(move || {
+            compact.set(true);
+            main.hide();
+        })
+}
+
+fn can_restore(
+    screens: &[nsh_core::desktop::Display],
+    (id, x, y): (u64, f32, f32),
+    width: f32,
+) -> bool {
+    screens.iter().any(|d| {
+        let b = d.visible_bounds;
+        d.id.0 == id
+            && x >= b.origin.x.0
+            && y >= b.origin.y.0
+            && x + width <= b.origin.x.0 + b.size.width.0
+            && y + HEIGHT <= b.origin.y.0 + b.size.height.0
     })
+}
+
+#[test]
+fn restore_requires_the_same_display_and_room_for_the_entire_toolbar() {
+    use nsh_core::{
+        Bounds, Point, Size,
+        desktop::{Display, DisplayId},
+    };
+    let b = Bounds::new(
+        Point::new(px(-1200.), px(24.)),
+        Size::new(px(1200.), px(900.)),
+    );
+    let screens = [Display::new(DisplayId(7), b, b, false)];
+    assert!(can_restore(&screens, (7, -WIDTH, 860.), WIDTH));
+    assert!(!can_restore(&screens, (8, -WIDTH, 860.), WIDTH));
+    assert!(!can_restore(
+        &screens,
+        (7, -WIDTH, 860.),
+        WIDTH + PRESETS_WIDTH + 1.
+    ));
+    assert!(!can_restore(&screens, (7, -WIDTH, 861.), WIDTH));
+    assert!(!can_restore(&screens, (7, -WIDTH, 0.), WIDTH));
 }
 
 pub fn window(ui: Ui, compact: Signal<bool>) -> impl IntoElement {
@@ -47,9 +93,9 @@ pub fn window(ui: Ui, compact: Signal<bool>) -> impl IntoElement {
     attributes.resizable = Some(false);
     attributes.transparent = Some(true);
     let width = if ui.read(|s| s.presets().is_empty()) {
-        WIDTH - 113.
-    } else {
         WIDTH
+    } else {
+        WIDTH + PRESETS_WIDTH + 1.
     };
     let mut bar = desktop::window()
         .id("toolbar")
@@ -58,12 +104,17 @@ pub fn window(ui: Ui, compact: Signal<bool>) -> impl IntoElement {
             crate::ui::tr("Open360 Link Toolbar")
         })
         .attributes(attributes)
-        .default_size(nsh_core::Size::new(px(width), px(64.)))
+        .default_size(nsh_core::Size::new(px(width), px(HEIGHT)))
         .open(compact);
     let display = main.state().and_then(|state| state.display);
-    if let Some(screen) = desktop::displays()
-        .into_iter()
-        .find(|d| display.map_or(d.primary, |id| id == d.id))
+    let screens = desktop::displays();
+    let saved = crate::preferences::get().toolbar_position;
+    if let Some((_, x, y)) = saved.filter(|&pos| can_restore(&screens, pos, width)) {
+        bar = bar.default_position(WindowPosition::At(nsh_core::Point::new(px(x), px(y))));
+    } else if let Some(screen) = screens
+        .iter()
+        .find(|d| Some(d.id) == display)
+        .or_else(|| screens.iter().find(|d| d.primary))
     {
         let b = screen.visible_bounds;
         bar = bar.default_position(WindowPosition::At(nsh_core::Point::new(
@@ -95,6 +146,7 @@ pub fn window(ui: Ui, compact: Signal<bool>) -> impl IntoElement {
                 }
             });
             let drag = win.clone();
+            let released = win.clone();
             let key = win.clone();
             on_key("mod+w", move |_| key.close());
             view()
@@ -117,6 +169,16 @@ pub fn window(ui: Ui, compact: Signal<bool>) -> impl IntoElement {
                             x: Some(p.x + delta.x),
                             y: Some(p.y + delta.y),
                             ..Default::default()
+                        });
+                    }
+                })
+                .on_responder_release(move |_: &ResponderEvent| {
+                    if let Some(state) = released.state()
+                        && let Some(id) = state.display
+                    {
+                        let p = state.bounds.origin;
+                        crate::preferences::update(|prefs| {
+                            prefs.toolbar_position = Some((id.0, p.x.0, p.y.0))
                         });
                     }
                 })
@@ -258,42 +320,16 @@ fn framing(ui: Ui) -> impl IntoElement {
 }
 
 fn presets(ui: Ui) -> impl IntoElement {
-    view().w(px(112.)).items_center().child(
+    view().w(px(PRESETS_WIDTH)).items_center().child(
         scroll()
             .horizontal()
             .scrollbar(false)
-            .w(px(72.))
-            .h(px(40.))
-            .child(view().flex_row().gap(px(8.)).child(each(
-                move || ui.read(|s| (0..s.presets().len()).rev().collect::<Vec<_>>()),
+            .w(px(118.))
+            .h(px(58.))
+            .child(view().flex_row().gap(px(4.)).child(each(
+                move || ui.read(|s| (0..s.presets().len()).collect::<Vec<_>>()),
                 |i| *i,
-                move |id, _| {
-                    let i = id.get_untracked();
-                    let selected = move || ui.read(|s| s.selected() == Some(i));
-                    button(32.)
-                        .w(px(32.))
-                        .h(px(40.))
-                        .flex_none()
-                        .items_center()
-                        .justify_center()
-                        .bg(move || {
-                            rgb(if selected() {
-                                crate::ui::palette().accent
-                            } else {
-                                crate::ui::palette().panel
-                            })
-                        })
-                        .on_press(move || ui.update(|s| s.recall(i)))
-                        .child(text(format!("{:02}", i + 1)).text_size(px(13.)).text_color(
-                            move || {
-                                rgb(if selected() {
-                                    0
-                                } else {
-                                    crate::ui::palette().muted
-                                })
-                            },
-                        ))
-                },
+                move |id, _| super::scenes::tile(ui, id.get_untracked(), true),
             ))),
     )
 }
