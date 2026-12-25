@@ -1,5 +1,8 @@
 {
   "en": {
+    "Joystick style": "Joystick style",
+    "Matte thumbstick": "Matte thumbstick",
+    "Soft puck": "Soft puck",
     "Check for Updates…": "Check for Updates…",
     "Automatically check for updates": "Automatically check for updates",
     "Settings": "Settings",
@@ -131,6 +134,9 @@
     "%{value} wasn’t applied. Check the preview and retry.": "%{value} wasn’t applied. Check the preview and retry."
   },
   "es": {
+    "Joystick style": "Estilo del joystick",
+    "Matte thumbstick": "Palanca mate",
+    "Soft puck": "Disco suave",
     "Check for Updates…": "Buscar actualizaciones…",
     "Automatically check for updates": "Buscar actualizaciones automáticamente",
     "Settings": "Configuración",
@@ -262,6 +268,9 @@
     "%{value} wasn’t applied. Check the preview and retry.": "No se aplicó %{value}. Comprueba la vista previa y reinténtalo."
   },
   "fr": {
+    "Joystick style": "Style du joystick",
+    "Matte thumbstick": "Manche mat",
+    "Soft puck": "Disque doux",
     "Check for Updates…": "Rechercher des mises à jour…",
     "Automatically check for updates": "Rechercher automatiquement les mises à jour",
     "Settings": "Réglages",
@@ -393,6 +402,9 @@
     "%{value} wasn’t applied. Check the preview and retry.": "%{value} non appliqué. Vérifiez l’aperçu et réessayez."
   },
   "ru": {
+    "Joystick style": "Стиль джойстика",
+    "Matte thumbstick": "Матовый стик",
+    "Soft puck": "Мягкий диск",
     "Check for Updates…": "Проверить обновления…",
     "Automatically check for updates": "Проверять обновления автоматически",
     "Settings": "Настройки",
@@ -524,6 +536,9 @@
     "%{value} wasn’t applied. Check the preview and retry.": "Не удалось применить «%{value}». Проверьте просмотр и повторите."
   },
   "pt": {
+    "Joystick style": "Estilo do joystick",
+    "Matte thumbstick": "Alavanca fosca",
+    "Soft puck": "Disco suave",
     "Check for Updates…": "Verificar atualizações…",
     "Automatically check for updates": "Verificar atualizações automaticamente",
     "Settings": "Configurações",
@@ -655,6 +670,9 @@
     "%{value} wasn’t applied. Check the preview and retry.": "%{value} não aplicado. Verifique a prévia e tente novamente."
   },
   "ar": {
+    "Joystick style": "نمط عصا التحكم",
+    "Matte thumbstick": "عصا مطفية",
+    "Soft puck": "قرص ناعم",
     "Check for Updates…": "التحقق من وجود تحديثات…",
     "Automatically check for updates": "التحقق من التحديثات تلقائيًا",
     "Settings": "الإعدادات",
@@ -786,6 +804,9 @@
     "%{value} wasn’t applied. Check the preview and retry.": "لم يتم تطبيق %{value}. تحقق من المعاينة وأعد المحاولة."
   },
   "zh": {
+    "Joystick style": "摇杆样式",
+    "Matte thumbstick": "哑光摇杆",
+    "Soft puck": "柔和圆盘",
     "Check for Updates…": "检查更新…",
     "Automatically check for updates": "自动检查更新",
     "Settings": "设置",

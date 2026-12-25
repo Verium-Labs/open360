@@ -39,6 +39,7 @@ struct Ui {
     owner: Owner,
     hotkeys: hotkeys::Runtime,
     style: Signal<u64>,
+    stick_offset: Signal<(f32, f32)>,
     settings_open: Signal<bool>,
     settings_window: Stored<Option<nsh_core::element::desktop::WindowRef>>,
 }
@@ -54,6 +55,7 @@ impl Ui {
             owner: Owner::current(),
             hotkeys: hotkeys::Runtime::new(),
             style,
+            stick_offset: signal((0., 0.)),
             settings_open: signal(false),
             settings_window: stored(None),
         }
@@ -77,16 +79,30 @@ impl Ui {
         self.revision.get();
         self.state.with(|s| s.thumbs.get(index).cloned().flatten())
     }
+    // Pointer movement only affects the stick. Camera ticks still use the full update path.
+    fn drag_stick(self, x: f32, y: f32) {
+        let offset = self.state.with(|s| {
+            s.app.stick.drag(x, y);
+            s.app.stick.deflection()
+        });
+        if self.stick_offset.get_untracked() != offset {
+            self.stick_offset.set(offset);
+        }
+    }
     fn update<T>(self, f: impl FnOnce(&mut Open360) -> T) -> T {
-        let (output, pending) = self.state.with(|WindowState { app: s, thumbs }| {
+        let (output, pending, dragging) = self.state.with(|WindowState { app: s, thumbs }| {
             let revision = s.presets_revision();
             let output = f(s);
             if revision != s.presets_revision() {
                 *thumbs = photos::thumbnails(s);
             }
-            (output, s.take_readback())
+            (output, s.take_readback(), s.stick.dragging())
         });
         self.revision.update(|n| *n += 1);
+        // Release, cancellation and the safety timeout all end the drag.
+        if !dragging && self.stick_offset.get_untracked() != (0., 0.) {
+            self.stick_offset.set((0., 0.));
+        }
         if let Some(job) = pending {
             self.schedule(job);
         }

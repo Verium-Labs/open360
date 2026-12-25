@@ -246,29 +246,7 @@ fn unavailable(label: &'static str, path: &str) -> impl IntoElement {
 }
 
 fn framing(ui: Ui) -> impl IntoElement {
-    let zoom = move |delta| {
-        let (label, path) = if delta > 0 {
-            ("Zoom in", "M12 8v8")
-        } else {
-            ("Zoom out", "")
-        };
-        action(
-            label,
-            &format!("M2.5 12a9.5 9.5 0 1 0 19 0 9.5 9.5 0 1 0-19 0M8 12h8{path}"),
-            40.,
-        )
-        .disabled(move || ui.read(|s| !s.available(2)))
-        .opacity(move || {
-            ui.read(|s| {
-                if s.values()[2] == if delta > 0 { 400 } else { 100 } {
-                    0.55f32
-                } else {
-                    1.
-                }
-            })
-        })
-        .on_press(move || ui.update(|s| s.zoom(delta)))
-    };
+    let offset = signal(0_f32);
     let stick = nsh_base::hover_card()
         .open_delay(60.)
         .close_delay(120.)
@@ -289,28 +267,9 @@ fn framing(ui: Ui) -> impl IntoElement {
         .flex_row()
         .items_center()
         .child(view().mx(px(18.)).child(stick))
-        .child(zoom(1))
-        .child(
-            view()
-                .w(px(40.))
-                .h(px(64.))
-                .items_center()
-                .justify_center()
-                .child(
-                    text(move || {
-                        ui.read(|s| {
-                            if s.available(2) {
-                                controls::value(2, s.values()[2])
-                            } else {
-                                "—".into()
-                            }
-                        })
-                    })
-                    .text_size(px(12.))
-                    .text_color(rgb(crate::ui::palette().muted)),
-                ),
-        )
-        .child(zoom(-1))
+        .child(controls::zoom_button(ui, 1, true, offset))
+        .child(controls::zoom_rocker(ui, true, offset))
+        .child(controls::zoom_button(ui, -1, true, offset))
         .child(
             view().ml(px(8.)).child(
                 action("Reset view", RESET, 40.)

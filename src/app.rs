@@ -20,6 +20,7 @@ use scenes::preset_error;
 pub(crate) struct Open360 {
     pending: Option<Readback>,
     pub(crate) stick: gimbal::Stick,
+    zoom_hold: Option<controls::ZoomHold>,
     renaming: bool,
     presets_revision: u64,
     cam: Option<Camera>,
@@ -93,6 +94,7 @@ impl Open360 {
         let mut s = Self {
             pending: None,
             stick: Default::default(),
+            zoom_hold: None,
             renaming: false,
             presets_revision: 0,
             cam: None,
