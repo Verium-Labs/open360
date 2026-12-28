@@ -5,14 +5,40 @@ use crate::settings::{LIMITS, NAMES, active};
 use nsh_base::{SliderValue, slider};
 use nsh_core::{element::desktop::current_window, prelude::*};
 
-fn value(i: usize, v: i32) -> String {
+pub(super) fn value(i: usize, v: i32) -> String {
     match i {
-        2 => format!("{:.1} x", v as f32 / 100.),
-        6 => format!("{:.1}EV", v as f32 / 100.),
+        2 => format!("{:.2}x", v as f32 / 100.),
+        6 => format!("{:.2}EV", v as f32 / 100.),
         8 => format!("{v}K"),
         9..=12 | 16 => format!("{v}%"),
         _ => v.to_string(),
     }
+}
+
+fn exposure_step(ui: Ui, delta: i32) -> impl IntoElement {
+    let sign = if delta < 0 { "−" } else { "+" };
+    let disabled = move || {
+        ui.read(|s| {
+            let (min, max) = LIMITS[6];
+            !s.available(6) || s.dragging(6) || !(min..=max).contains(&(s.values()[6] + delta))
+        })
+    };
+    button(24.)
+        .size(px(24.))
+        .items_center()
+        .justify_center()
+        .disabled(disabled)
+        .accessibility_label(move || {
+            Some(format!("{} {sign}0.01 EV", crate::ui::tr(NAMES[6])).into())
+        })
+        .on_press(move || ui.update(|s| s.step_exposure(delta)))
+        .child(text(sign).text_size(px(16.)).text_color(move || {
+            rgb(if disabled() {
+                crate::ui::palette().border
+            } else {
+                crate::ui::palette().text
+            })
+        }))
 }
 
 fn adjustment(ui: Ui, i: usize) -> impl IntoElement {
@@ -21,11 +47,7 @@ fn adjustment(ui: Ui, i: usize) -> impl IntoElement {
         5 => (1, 1000),
         _ => LIMITS[i],
     };
-    let step = match i {
-        6 => 10.,
-        8 => 50.,
-        _ => 1.,
-    };
+    let step = if i == 8 { 50. } else { 1. };
     let enabled = move || ui.read(|s| s.available(i));
     // Preview the draft locally so unrelated camera writes cannot commit it mid-drag.
     let draft = signal(None::<i32>);
@@ -103,7 +125,18 @@ fn adjustment(ui: Ui, i: usize) -> impl IntoElement {
                     .text_color(rgb(crate::ui::palette().subtle)),
                 ),
         )
-        .child(bar)
+        .child(if i == 6 {
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(4.))
+                .child(exposure_step(ui, -1))
+                .child(view().flex_1().child(bar))
+                .child(exposure_step(ui, 1))
+                .into_element()
+        } else {
+            bar.into_element()
+        })
 }
 
 fn setting(ui: Ui, i: usize) -> impl IntoElement {
@@ -438,7 +471,7 @@ fn framing(ui: Ui) -> impl IntoElement {
                 .bg(rgb(crate::ui::palette().control))
                 .items_center()
                 .justify_between()
-                .child(zoom(10))
+                .child(zoom(1))
                 .child(
                     text(move || {
                         ui.read(|s| {
@@ -452,7 +485,7 @@ fn framing(ui: Ui) -> impl IntoElement {
                     .text_size(px(12.))
                     .text_color(rgb(crate::ui::palette().muted)),
                 )
-                .child(zoom(-10)),
+                .child(zoom(-1)),
         )
 }
 
@@ -523,4 +556,10 @@ pub fn controls(ui: Ui) -> impl IntoElement {
             move || view().pr(px(4.)).pb(px(16.)).child(image_controls(ui)),
         ))
         .child(view().h(px(1.)).bg(rgb(crate::ui::palette().selected)))
+}
+
+#[test]
+fn fine_adjustments_show_hundredths() {
+    assert_eq!(value(2, 101), "1.01x");
+    assert_eq!(value(6, -1), "-0.01EV");
 }

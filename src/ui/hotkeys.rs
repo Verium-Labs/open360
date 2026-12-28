@@ -216,7 +216,7 @@ impl Runtime {
                 s.begin_hold([3, 1, 2, 0][i - 8]);
                 s.stick.stop();
             }),
-            12 | 13 => ui.update(|s| s.zoom(if i == 12 { 10 } else { -10 })),
+            12 | 13 => ui.update(|s| s.zoom(if i == 12 { 1 } else { -1 })),
             14 => ui.update(|s| s.screenshot()),
             15 => ui.update(|s| s.toggle_recording()),
             _ => unreachable!(),

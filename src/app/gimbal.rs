@@ -45,9 +45,14 @@ impl Open360 {
             return;
         }
         let old = self.v;
+        let min_tilt = if self.live_overhead() {
+            LIMITS[1].0
+        } else {
+            -252000
+        };
         for (i, d) in [x, -y].into_iter().enumerate() {
             self.v[i] = (self.v[i] + (d * 150.).round() as i32)
-                .clamp(if i == 1 { -252000 } else { LIMITS[i].0 }, LIMITS[i].1);
+                .clamp(if i == 1 { min_tilt } else { LIMITS[i].0 }, LIMITS[i].1);
         }
         if self.v != old {
             self.send();
@@ -60,7 +65,7 @@ impl Open360 {
             return None;
         }
         self.sync_position();
-        if crate::settings::parked(&self.v) {
+        if crate::settings::parked(&self.v, self.live_overhead()) {
             self.status = "Open preview to wake the Link".into();
             return None;
         }
@@ -79,6 +84,7 @@ impl Open360 {
             return false;
         }
         if self.panel != Some(Panel::Framing)
+            || crate::settings::parked(&self.v, self.live_overhead())
             || !self.ok[0]
             || !self.ok[1]
             || start.elapsed() >= Duration::from_secs(8)
@@ -139,4 +145,18 @@ fn arrow_feedback_only_during_button_hold() {
     s.begin_hold(4).unwrap();
     s.stick.drag(12., 0.);
     assert_eq!(s.stick.held_arrow(), None);
+}
+
+#[test]
+fn overhead_pan_preserves_tilt_and_stops_when_preview_closes() {
+    let mut s = Open360::new(true);
+    s.v[1] = -315720;
+    s.preview = super::Preview::Live(None);
+    assert!(s.begin_hold(0).is_none());
+    s.mode = Some(crate::camera::Mode::Overhead);
+    let hold = s.begin_hold(0).unwrap();
+    assert_eq!(&s.v[..2], &[3600, -315720]);
+    s.preview = super::Preview::Closed;
+    assert!(!s.continue_hold(hold));
+    assert!(s.begin_hold(0).is_none());
 }

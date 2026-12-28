@@ -41,6 +41,14 @@ impl Open360 {
         }
     }
 
+    pub(crate) fn step_exposure(&mut self, delta: i32) {
+        let (min, max) = LIMITS[6];
+        if self.ok[6] && self.drag.is_none() && (min..=max).contains(&(self.v[6] + delta)) {
+            self.v[6] += delta;
+            self.send();
+        }
+    }
+
     pub(crate) fn toggle_setting(&mut self, i: usize) {
         let (lo, hi) = LIMITS[i];
         if !self.ok[i] {
@@ -90,4 +98,31 @@ fn switching_panels_cancels_stale_slider_commits() {
     assert_eq!(app.values()[9], DEFAULT[9]);
     app.toggle_panel(Panel::Framing);
     assert!(app.panel().is_none());
+}
+
+#[test]
+fn hundredth_steps_survive_zoom_and_slider_commits() {
+    let mut app = Open360::new(true);
+    app.zoom(1);
+    assert_eq!(app.values()[2], 101);
+    app.begin_drag(6);
+    app.finish_drag(6, -1);
+    assert_eq!(app.values()[6], -1);
+    app.zoom(-1);
+    assert_eq!(app.values()[2], 100);
+}
+
+#[test]
+fn exposure_buttons_respect_drag_and_limits() {
+    let mut s = Open360::new(true);
+    s.step_exposure(-1);
+    assert_eq!(s.v[6], -1);
+    s.begin_drag(6);
+    s.step_exposure(1);
+    assert_eq!(s.v[6], -1);
+    s.finish_drag(6, LIMITS[6].1);
+    s.step_exposure(1);
+    assert_eq!(s.v[6], LIMITS[6].1);
+    s.step_exposure(-1);
+    assert_eq!(s.v[6], LIMITS[6].1 - 1);
 }

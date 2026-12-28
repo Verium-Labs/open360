@@ -228,6 +228,12 @@ impl Open360 {
             self.status = "Connect your original Insta360 Link".into()
         }
     }
+    fn live_overhead(&self) -> bool {
+        self.preview.is_live()
+            && self.switching.is_none()
+            && self.mode == Some(crate::camera::Mode::Overhead)
+    }
+
     fn sync_position(&mut self) {
         #[cfg(windows)]
         {
@@ -235,6 +241,13 @@ impl Open360 {
         }
         if let Some(c) = &self.cam {
             let (v, ok) = c.read();
+            // The camera can change modes outside the app. Confirm Overhead
+            // before allowing a deep tilt to bypass the privacy guard.
+            if self.preview.is_live()
+                && (self.live_overhead() || crate::settings::parked(&v, false))
+            {
+                self.read_modes();
+            }
             for i in 0..3 {
                 if ok[i] {
                     self.base[i] = v[i];
