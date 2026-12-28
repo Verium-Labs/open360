@@ -50,8 +50,13 @@ impl Open360 {
         } else {
             -252000
         };
+        let gain = if self.stick.dragging() {
+            super::DRAG_SENSITIVITY
+        } else {
+            1.
+        };
         for (i, d) in [x, -y].into_iter().enumerate() {
-            self.v[i] = (self.v[i] + (d * 150.).round() as i32)
+            self.v[i] = (self.v[i] + (d * 150. * gain).round() as i32)
                 .clamp(if i == 1 { min_tilt } else { LIMITS[i].0 }, LIMITS[i].1);
         }
         if self.v != old {
@@ -159,4 +164,16 @@ fn overhead_pan_preserves_tilt_and_stops_when_preview_closes() {
     s.preview = super::Preview::Closed;
     assert!(!s.continue_hold(hold));
     assert!(s.begin_hold(0).is_none());
+}
+
+#[test]
+fn drag_gain_leaves_arrow_steps_unchanged() {
+    let mut s = Open360::new(true);
+    s.begin_hold(0).unwrap();
+    assert_eq!(s.v[0], 3600);
+    s.begin_hold(4).unwrap();
+    s.stick.drag(24., -24.);
+    s.nudge();
+    let step = (3600. * super::DRAG_SENSITIVITY).round() as i32;
+    assert_eq!(&s.v[..2], &[3600 + step, step]);
 }

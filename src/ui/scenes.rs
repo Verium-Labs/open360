@@ -99,13 +99,16 @@ fn edit(ui: Ui) -> impl IntoElement {
         )
 }
 
+pub(super) const TOOLBAR_TILE: f32 = 30.;
+
 pub(super) fn tile(ui: Ui, i: usize, compact: bool) -> impl IntoElement {
     let selected = move || ui.read(|s| s.selected() == Some(i));
     let thumb = move || ui.thumbnail(i);
-    let size = if compact { 38. } else { 49. };
+    let size = if compact { TOOLBAR_TILE } else { 49. };
+    let radius = if compact { 7. } else { 10. };
     let colors = crate::ui::palette();
     let thumbnail = super::buttons::tile_artwork(size, size, colors.tinted)
-        .rounded(px(10.))
+        .rounded(px(radius))
         .overflow_hidden()
         .border_2()
         .border_color(move || {
@@ -121,7 +124,7 @@ pub(super) fn tile(ui: Ui, i: usize, compact: bool) -> impl IntoElement {
             move || thumb().is_none(),
             move || {
                 text((i + 1).to_string())
-                    .text_size(px(23.))
+                    .text_size(px(if compact { 16. } else { 23. }))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(colors.muted))
             },
@@ -134,50 +137,54 @@ pub(super) fn tile(ui: Ui, i: usize, compact: bool) -> impl IntoElement {
                     .child(
                         image(move || thumb().unwrap_or_else(|| "".into()))
                             .size_full()
-                            .rounded(px(8.)),
+                            .rounded(px(radius - 2.)),
                     )
-                    .child(super::buttons::tile_overlay(8.))
+                    .child(super::buttons::tile_overlay(radius - 2.))
             },
         ));
+    let name = move || {
+        ui.read(|s| {
+            s.presets()
+                .get(i)
+                .map(|p| {
+                    if s.demo() && matches!(p.name.as_str(), "Stand" | "Meeting") {
+                        crate::ui::tr(&p.name)
+                    } else {
+                        p.name.clone()
+                    }
+                })
+                .unwrap_or_default()
+        })
+    };
     let tile = nsh_base::button()
         .group()
-        .w(px(57.))
         .flex_none()
-        .gap(px(if compact { 2. } else { 4. }))
         .items_center()
-        .on_press(move || ui.update(|s| s.recall(i)));
-    let tile = if compact {
-        tile
-    } else {
-        tile.on_context_menu(move |_: &ContextMenuEvent| menu(ui, i))
-    };
-    tile.child(thumbnail).child(
-        text(move || {
-            ui.read(|s| {
-                s.presets()
-                    .get(i)
-                    .map(|p| {
-                        if s.demo() && matches!(p.name.as_str(), "Stand" | "Meeting") {
-                            crate::ui::tr(&p.name)
-                        } else {
-                            p.name.clone()
-                        }
+        .on_press(move || ui.update(|s| s.recall(i)))
+        .child(thumbnail);
+    if compact {
+        return tile
+            .size(px(size))
+            .accessibility_label(move || Some(name().into()))
+            .tooltip(super::buttons::named_hint(name));
+    }
+    tile.w(px(57.))
+        .gap(px(4.))
+        .on_context_menu(move |_: &ContextMenuEvent| menu(ui, i))
+        .child(
+            text(name)
+                .text_color(move || {
+                    rgb(if selected() {
+                        crate::ui::palette().text
+                    } else {
+                        crate::ui::palette().subtle
                     })
-                    .unwrap_or_default()
-            })
-        })
-        .text_color(move || {
-            rgb(if selected() {
-                crate::ui::palette().text
-            } else {
-                crate::ui::palette().subtle
-            })
-        })
-        .text_size(px(12.))
-        .truncate()
-        .text_center()
-        .w_full(),
-    )
+                })
+                .text_size(px(12.))
+                .truncate()
+                .text_center()
+                .w_full(),
+        )
 }
 
 pub fn scenes(ui: Ui) -> impl IntoElement {

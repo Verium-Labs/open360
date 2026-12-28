@@ -6,7 +6,7 @@ pub fn sector(x: f32, y: f32) -> Option<usize> {
     let r = x.hypot(y);
     if r > 64. {
         None
-    } else if r <= 22. {
+    } else if r < 34. {
         Some(4)
     } else if x.abs() > y.abs() {
         Some(if x > 0. { 0 } else { 2 })
@@ -36,6 +36,8 @@ fn repeat(ui: Ui, start: Instant, delay: u64) {
 #[test]
 fn directions() {
     assert_eq!(sector(0., 0.), Some(4));
+    assert_eq!(sector(29., 0.), Some(4));
+    assert_eq!(sector(34., 0.), Some(0));
     assert_eq!(sector(45., 9.), Some(0));
     assert_eq!(sector(14., -41.), Some(3));
     assert_eq!(sector(50., 50.), None)

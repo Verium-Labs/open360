@@ -63,6 +63,10 @@ pub fn button(span: f32) -> ButtonElement {
 // Native Shell paints element hints itself. Keep their contrast independent
 // of the trigger's text color and of the video behind the popup.
 pub fn hint(label: &'static str) -> nsh_base::TooltipElement {
+    named_hint(move || crate::ui::tr(label))
+}
+
+pub fn named_hint(label: impl Fn() -> String + 'static) -> nsh_base::TooltipElement {
     nsh_base::tooltip()
         .offset(px(6.))
         .max_w(px(260.))
@@ -73,7 +77,7 @@ pub fn hint(label: &'static str) -> nsh_base::TooltipElement {
         .border_1()
         .border_color(rgb(crate::ui::palette().border))
         .child(
-            text(crate::ui::tr(label))
+            text(label)
                 .text_size(px(12.))
                 .text_color(rgb(crate::ui::palette().text)),
         )

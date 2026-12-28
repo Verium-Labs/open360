@@ -194,7 +194,7 @@ fn controller(compact: Signal<bool>, style: Signal<u64>) -> impl IntoElement {
     on_key("escape", move |_| {
         ui.update(|s| {
             s.cancel();
-            s.stick.stop();
+            s.stop_input();
         })
     });
     let window = desktop::current_window();

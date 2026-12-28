@@ -27,6 +27,11 @@ pub(crate) struct ControlRead {
     timed_out: bool,
 }
 
+pub(super) struct PendingZoom {
+    target: i32,
+    retries: u8,
+}
+
 pub(crate) struct Readback {
     #[cfg(windows)]
     recovery: bool,
@@ -79,6 +84,13 @@ impl Open360 {
     }
 
     pub(super) fn verify_write(&mut self) {
+        // Unrelated writes supersede the scheduled job, not its zoom target.
+        if self.ok[2] && self.v[2] != self.base[2] {
+            self.pending_zoom = Some(PendingZoom {
+                target: self.v[2],
+                retries: 2,
+            });
+        }
         self.generation += 1;
         self.pending = Some(Readback {
             #[cfg(windows)]
@@ -119,7 +131,7 @@ impl Open360 {
 
     #[cfg(windows)]
     pub(crate) fn reader(&self, job: &Readback) -> Option<ControlReader> {
-        if self.generation != job.generation || self.drag.is_some() {
+        if self.generation != job.generation {
             return None;
         }
         // Snapshot at dispatch, after the firmware settling delay. Independent
@@ -130,7 +142,13 @@ impl Open360 {
         })
     }
     pub(crate) fn verify(&mut self, job: Readback, #[cfg(windows)] result: ControlRead) {
-        if self.generation != job.generation || self.drag.is_some() {
+        if self.generation != job.generation {
+            return;
+        }
+        // A previous write can finish settling during the next drag. Retry
+        // after release unless a newer write supersedes this generation.
+        if self.zooming() || self.drag.is_some() {
+            self.pending = Some(job);
             return;
         }
         let Some(c) = &self.cam else { return };
@@ -143,7 +161,7 @@ impl Open360 {
         let ControlRead {
             revisions,
             values: mut actual,
-            available: ok,
+            available: mut ok,
             mode,
             framing,
             tracking,
@@ -161,7 +179,12 @@ impl Open360 {
                 return;
             }
             if self.revisions.position != revisions.position {
+                if self.pending_zoom.is_some() {
+                    self.pending = Some(job);
+                    return;
+                }
                 actual[..3].copy_from_slice(&self.v[..3]);
+                ok[..3].copy_from_slice(&self.ok[..3]);
             }
             if self.revisions.tracking == revisions.tracking
                 && let Some(tracking) = tracking
@@ -169,17 +192,9 @@ impl Open360 {
                 self.tracking = tracking;
             }
         }
-        let mismatch = job.write.and_then(|write| write.mismatch(&actual, &ok));
-        if let Some(i) = mismatch {
-            self.status = crate::i18n::message(
-                "%{value} wasn’t applied. Check the preview and retry.",
-                crate::i18n::tr(NAMES[i]),
-            );
-            self.selected = None;
+        if !self.accept_readback(job, actual, ok) {
+            return;
         }
-        self.v = actual;
-        self.base = actual;
-        self.ok = ok;
         if self.switching.is_none() {
             #[cfg(target_os = "macos")]
             self.read_modes();
@@ -190,7 +205,67 @@ impl Open360 {
             }
         }
     }
+
+    fn accept_readback(&mut self, job: Readback, actual: Values, ok: Availability) -> bool {
+        let mut mismatch = job
+            .write
+            .as_ref()
+            .and_then(|write| write.mismatch(&actual, &ok));
+        if let Some(zoom) = &mut self.pending_zoom {
+            if !ok[2] || actual[2] != zoom.target {
+                // A preview refresh is not a write verification. Leave the
+                // retry budget to the latest write's scheduled checks.
+                if job.write.is_none() {
+                    return false;
+                }
+                if zoom.retries > 0 {
+                    zoom.retries -= 1;
+                    self.pending = Some(job);
+                    return false;
+                }
+                mismatch = Some(2);
+            }
+            // Other Windows readers may still be returning older positions
+            // from this same generation (e.g. a parallel preview refresh).
+            #[cfg(windows)]
+            {
+                self.revisions.position += 1;
+            }
+            self.pending_zoom = None;
+        }
+        if let Some(i) = mismatch {
+            self.status = crate::i18n::message(
+                "%{value} wasn’t applied. Check the preview and retry.",
+                crate::i18n::tr(NAMES[i]),
+            );
+            self.selected = None;
+        }
+        self.v = actual;
+        self.base = actual;
+        self.ok = ok;
+        true
+    }
 }
+#[cfg(target_os = "macos")]
+#[test]
+fn zoom_drag_defers_verification_and_discards_superseded_reads() {
+    let mut app = Open360::new(true);
+    app.zoom(55);
+    app.verify_write();
+    let job = app.take_readback().unwrap();
+    app.begin_zoom().unwrap();
+    app.verify(job);
+    let retry = app.take_readback().unwrap();
+    assert_eq!(retry.write.as_ref().unwrap().target[2], 155);
+    app.verify_write();
+    let newer = app.take_readback().unwrap();
+    app.verify(retry);
+    assert!(app.take_readback().is_none());
+    app.end_zoom();
+    app.verify(newer);
+    assert!(app.take_readback().is_none());
+}
+
 #[test]
 fn preview_readback_preserves_pending_write_verification() {
     let mut s = Open360::new(true);
@@ -275,4 +350,78 @@ fn late_read_does_not_revert_newer_framing_tracking_or_position() {
     assert_eq!(app.tracking.speed, Some(2));
     assert_eq!(app.v[0], expected[0]);
     assert_eq!(app.v[9], expected[9] + 1);
+}
+
+#[test]
+fn stale_zoom_is_ignored_between_drags_until_confirmed() {
+    let mut app = Open360::new(true);
+    let mut camera = app.v;
+    let ok = app.ok;
+    app.v[2] = 155;
+    app.verify_write();
+    app.base = app.v;
+    let job = app.take_readback().unwrap();
+    assert!(!app.accept_readback(job, camera, app.ok));
+    camera[0] = 3600;
+    app.merge_position(&camera, &ok);
+    app.begin_zoom().unwrap();
+    assert_eq!(app.v[0], 3600);
+    assert_eq!((app.v[2], app.base[2]), (155, 155));
+    app.end_zoom();
+    let retry = app.take_readback().unwrap();
+    camera[2] = 155;
+    assert!(app.accept_readback(retry, camera, app.ok));
+    assert!(app.pending_zoom.is_none());
+    camera[2] = 200;
+    app.merge_position(&camera, &ok);
+    app.zoom(1);
+    assert_eq!(app.v[2], 201);
+}
+
+#[test]
+fn failed_zoom_retries_are_bounded_even_after_an_unrelated_write() {
+    let mut app = Open360::new(true);
+    let camera = app.v;
+    app.v[2] = 155;
+    app.verify_write();
+    app.base = app.v;
+    app.v[0] += 1;
+    app.verify_write();
+    for accepted in [false, false, true] {
+        let job = app.take_readback().unwrap();
+        assert_eq!(app.accept_readback(job, camera, app.ok), accepted);
+    }
+    assert!(app.pending_zoom.is_none() && app.take_readback().is_none());
+    assert_eq!((app.v[2], app.base[2]), (100, 100));
+    assert!(app.status.contains("Zoom"));
+}
+
+#[cfg(windows)]
+#[test]
+fn older_preview_read_cannot_undo_confirmed_zoom() {
+    let mut app = Open360::new(true);
+    app.cam = Some(crate::camera::Camera::recording_with_pending_mic());
+    app.v[2] = 155;
+    app.verify_write();
+    app.base = app.v;
+    let write = app.take_readback().unwrap();
+    app.refresh_after_preview();
+    let preview = app.take_readback().unwrap();
+    let result = || ControlRead {
+        revisions: app.revisions,
+        values: app.v,
+        available: app.ok,
+        mode: app.mode,
+        framing: app.framing,
+        tracking: None,
+        timed_out: false,
+    };
+    let mut stale = result();
+    stale.values[2] = 100;
+    stale.available[2] = false;
+    let confirmed = result();
+    app.verify(write, confirmed);
+    app.verify(preview, stale);
+    assert_eq!((app.v[2], app.base[2]), (155, 155));
+    assert!(app.ok[2]);
 }

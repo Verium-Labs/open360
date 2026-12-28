@@ -1,6 +1,6 @@
 use super::{Ui, buttons::button, palette, style, tr};
 use crate::i18n::LANGUAGES;
-use crate::preferences::{self, Theme};
+use crate::preferences::{self, StickStyle, Theme};
 use nsh_core::{
     desktop::WindowAttributes,
     element::{ImageSrc, desktop},
@@ -293,6 +293,31 @@ fn general(ui: Ui) -> impl IntoElement {
                 ),
             ),
         )
+        .child(field(
+            "Joystick style",
+            tr(match prefs.stick_style {
+                StickStyle::Matte => "Matte thumbstick",
+                StickStyle::Soft => "Soft puck",
+            }),
+            DOWN,
+            move || {
+                drop(desktop::popup_menu(
+                    [
+                        (StickStyle::Matte, "Matte thumbstick"),
+                        (StickStyle::Soft, "Soft puck"),
+                    ]
+                    .map(|(style, label)| {
+                        desktop::MenuItem::new(tr(label))
+                            .checked(style == prefs.stick_style)
+                            .on_select(move || {
+                                preferences::update(|p| p.stick_style = style);
+                                ui.style.update(|n| *n += 1);
+                            })
+                    })
+                    .to_vec(),
+                ));
+            },
+        ))
         .child(field("Language", language.into(), DOWN, move || {
             drop(desktop::popup_menu(
                 LANGUAGES

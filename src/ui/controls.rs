@@ -1,6 +1,7 @@
 use super::buttons::{button, checkable, fixed_button, press_content, switch};
 use super::{ImageSrc, Ui, gimbal};
 use crate::app::Panel;
+use crate::preferences::StickStyle;
 use crate::settings::{LIMITS, NAMES, active};
 use nsh_base::{SliderValue, slider};
 use nsh_core::{element::desktop::current_window, prelude::*};
@@ -267,72 +268,113 @@ fn header(ui: Ui, panel: Panel) -> impl IntoElement {
         }))
 }
 
-fn thumbstick(ui: Ui) -> impl IntoElement {
-    let deflection = move || ui.read(|s| s.stick.deflection());
-    // The lower edge travels less than the face, exposing the side of the
-    // thumbstick on the trailing edge as it tilts away from the center.
-    let angle = move || {
-        let (x, y) = deflection();
-        y.atan2(x).to_degrees()
-    };
-    let cap = move |travel: f32, face: View| {
-        // Foreshorten along the drag axis, keeping the lighting and dots upright.
-        view()
-            .absolute()
-            .size(px(56.))
-            .left(move || px(36. + deflection().0 * travel))
-            .top(move || px(36. + deflection().1 * travel))
-            .rotate(move || deg(angle()))
-            .scale_x(move || {
-                let (x, y) = deflection();
-                // At full travel the cap tilts 30 degrees (sin = 0.5).
-                (1. - 0.25 * (x * x + y * y)).sqrt()
-            })
-            .child(face.size(px(56.)).rotate(move || deg(-angle())))
-    };
+const SOCKET_SIZE: f32 = 74.;
+const ZOOM_WIDTH: f32 = 48.;
+const ZOOM_HEIGHT: f32 = 112.;
+
+fn socket(width: f32, height: f32, radius: f32) -> View {
+    let p = crate::ui::palette();
     view()
         .absolute()
-        .size(px(128.))
+        .w(px(width))
+        .h(px(height))
+        .rounded(px(radius))
         .pointer_events(PointerEvents::None)
-        .child(
-            svg(ImageSrc::svg_markup(include_str!(
-                "../../assets/stick-socket.svg"
-            )))
-            .absolute()
-            .left(px(32.))
-            .top(px(32.))
-            .size(px(64.)),
-        )
-        .child(cap(
-            10.,
-            view().child(
-                svg(ImageSrc::svg_markup(include_str!(
-                    "../../assets/stick-base.svg"
-                )))
-                .size(px(56.)),
-            ),
-        ))
-        .child(cap(
-            16.,
-            view()
-                .items_center()
-                .justify_center()
-                .child(
-                    svg(ImageSrc::svg_markup(include_str!(
-                        "../../assets/stick-grip.svg"
-                    )))
+        .bg(rgb(if p.text == super::style::LIGHT.text {
+            p.border
+        } else {
+            p.background
+        }))
+}
+
+// Keep the lighting consistent while giving zoom a shorter, rectangular face.
+fn control_cap(style: StickStyle, zoom: bool, active: impl Fn() -> bool + Copy + 'static) -> View {
+    let p = crate::ui::palette();
+    let light = p.text == super::style::LIGHT.text;
+    let cap = view()
+        .items_center()
+        .justify_center()
+        .transition_transform()
+        .ease_out();
+    let cap = if zoom {
+        cap.w(px(40.)).h(px(32.)).rounded(px(9.))
+    } else {
+        cap.size(px(if style == StickStyle::Matte { 58. } else { 54. }))
+            .rounded_full()
+    };
+    match style {
+        StickStyle::Soft => cap
+            .bg(rgb(if light { p.panel } else { p.hover }))
+            .shadow_sm(),
+        StickStyle::Matte => {
+            let face = cap
+                .bg_linear_to_b()
+                .gradient_from(rgb(if light { p.panel } else { p.pressed }))
+                .gradient_to(rgb(p.selected));
+            if zoom {
+                return face.shadow_xs();
+            }
+            face.shadow_md().child(
+                view()
                     .absolute()
-                    .size(px(56.)),
-                )
-                .child(view().gap(px(3.)).children((0..3).map(|_| {
-                    view().flex_row().gap(px(3.)).children((0..3).map(|_| {
-                        view()
-                            .size(px(2.))
-                            .rounded_full()
-                            .bg(rgb(crate::ui::palette().text))
-                    }))
-                }))),
-        ))
+                    .left(px(11.))
+                    .top(px(11.))
+                    .size(px(36.))
+                    .pointer_events(PointerEvents::None)
+                    .rounded_full()
+                    .border_1()
+                    .border_color(move || rgb(if active() { 0xffffff } else { p.border }))
+                    .bg(move || rgba(if light && active() { 0x00000036 } else { 0 })),
+            )
+        }
+    }
+}
+
+fn thumbstick(ui: Ui, style: StickStyle) -> View {
+    let p = crate::ui::palette();
+    let travel = match style {
+        StickStyle::Matte => 12.,
+        StickStyle::Soft => 19.,
+    };
+    let offset = move || ui.stick_offset.get();
+    let active = move || offset() != (0., 0.);
+    let mut base = view()
+        .absolute()
+        .size(px(128.))
+        .items_center()
+        .justify_center()
+        .pointer_events(PointerEvents::None);
+    let mut cap = control_cap(style, false, active)
+        .duration(move || {
+            if ui.read(|s| s.stick.dragging()) {
+                0.
+            } else {
+                180_f32
+            }
+        })
+        .translate_x(move || px(offset().0 * travel))
+        .translate_y(move || px(offset().1 * travel));
+    match style {
+        StickStyle::Matte => {
+            let inset = px((128. - SOCKET_SIZE) / 2.);
+            base = base.child(
+                socket(SOCKET_SIZE, SOCKET_SIZE, SOCKET_SIZE / 2.)
+                    .left(inset)
+                    .top(inset),
+            );
+        }
+        StickStyle::Soft => {
+            cap = cap.child(
+                view()
+                    .size(px(6.))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(rgb(p.muted))
+                    .bg(move || rgb(if active() { 0xffffff } else { p.muted })),
+            );
+        }
+    }
+    base.child(cap)
 }
 
 pub fn joystick(ui: Ui) -> View {
@@ -365,7 +407,7 @@ pub fn joystick(ui: Ui) -> View {
         })
         .on_responder_move(move |e: &ResponderEvent| {
             let d = e.gesture.delta;
-            ui.update(move |s| s.stick.drag(d.x.0, d.y.0));
+            ui.drag_stick(d.x.0, d.y.0);
         })
         .on_responder_release(move |_: &ResponderEvent| ui.update(|s| s.stick.stop()))
         .on_responder_terminate(move |_: &ResponderEvent| ui.update(|s| s.stick.stop()));
@@ -401,15 +443,31 @@ pub fn joystick(ui: Ui) -> View {
         .into_iter()
         .enumerate()
     {
+        let light = crate::ui::palette().text == super::style::LIGHT.text;
+        let points_here = move || {
+            let (dx, dy) = ui.stick_offset.get();
+            [dx, dy, -dx, -dy][dir] > 0.32
+        };
         pad = pad.child(
             view()
                 .absolute()
-                .left(px(x - 6.))
-                .top(px(y - 6.))
+                .left(px(x - 10.))
+                .top(px(y - 10.))
+                .size(px(20.))
+                .rounded_full()
+                .items_center()
+                .justify_center()
+                .bg(move || {
+                    rgba(if light && points_here() {
+                        0x525b64ff
+                    } else {
+                        0
+                    })
+                })
                 .pointer_events(PointerEvents::None)
                 .child(chevron(90. + dir as f32 * 90., move || {
-                    if held() == Some(dir) {
-                        crate::ui::palette().text
+                    if held() == Some(dir) || points_here() {
+                        0xffffff
                     } else if highlighted() == Some(dir) {
                         crate::ui::palette().muted
                     } else {
@@ -418,60 +476,56 @@ pub fn joystick(ui: Ui) -> View {
                 })),
         );
     }
-    pad.child(thumbstick(ui))
+    pad.child(thumbstick(ui, crate::preferences::get().stick_style))
 }
 
-fn framing(ui: Ui) -> impl IntoElement {
-    let zoom = move |delta: i32| {
-        // An external stream can wake a parked camera at a different zoom.
-        // Check the limit only after reading its current position.
-        let disabled = move || ui.read(|s| !s.available(2));
-        let tint = move || {
-            rgb(if disabled() {
-                crate::ui::palette().border
-            } else {
-                crate::ui::palette().muted
-            })
-        };
-        fixed_button()
-            .rounded_full()
-            .size(px(40.))
-            .items_center()
-            .justify_center()
-            .disabled(disabled)
-            .on_press(move || ui.update(move |s| s.zoom(delta)))
-            .child(
-                press_content(40.)
-                    .size(px(14.))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(tint)
-                    .child(view().w(px(7.)).h(px(1.)).bg(tint))
-                    .child(when(
-                        move || delta > 0,
-                        move || view().absolute().w(px(1.)).h(px(7.)).bg(tint),
-                    )),
-            )
-    };
-    view()
-        .flex_row()
-        .h(px(192.))
-        .pb(px(28.))
-        .pr(px(4.))
-        .items_center()
-        .justify_center()
-        .gap(px(32.))
-        .child(joystick(ui))
+fn repeat_zoom(ui: Ui, start: std::time::Instant) {
+    set_timeout(std::time::Duration::from_millis(40), move || {
+        if ui.update(|s| s.repeat_zoom(start)) {
+            repeat_zoom(ui, start);
+        }
+    });
+}
+
+pub(super) fn zoom_rocker(ui: Ui, compact: bool, offset: Signal<f32>) -> View {
+    let p = crate::ui::palette();
+    let light = p.text == super::style::LIGHT.text;
+    let held = move || ui.read(|s| s.zooming());
+    let active = move || held() && offset.get() != 0.;
+    let enabled = move || ui.read(|s| s.available(2));
+    let style = crate::preferences::get().stick_style;
+    let cap = control_cap(style, true, active)
+        .role(AccessibilityRole::Button)
+        .label(super::tr("Zoom"))
+        .duration(move || if held() { 0_f32 } else { 180. })
+        .translate_y(move || px(if held() { 12. * offset.get() } else { 0. }))
+        .claim_touches(TouchClaim::on_start().ask(move |r: &ClaimRequest| {
+            if enabled() {
+                r.claim();
+            }
+        }))
+        .keep_touches(true)
+        .on_responder_grant(move |_: &ResponderEvent| {
+            offset.set(0.);
+            if let Some(start) = ui.update(|s| s.begin_zoom()) {
+                repeat_zoom(ui, start);
+            }
+        })
+        .on_responder_move(move |e: &ResponderEvent| {
+            let dy = e.gesture.delta.y.0;
+            offset.set(ui.state.with(|s| s.app.steer_zoom(dy)));
+        })
+        .on_responder_release(move |_: &ResponderEvent| ui.update(|s| s.end_zoom()))
+        .on_responder_terminate(move |_: &ResponderEvent| ui.update(|s| s.end_zoom()))
         .child(
             view()
-                .w(px(40.))
-                .h(px(120.))
-                .rounded_full()
-                .overflow_hidden()
-                .bg(rgb(crate::ui::palette().control))
+                .w(px(38.))
+                .h(px(30.))
+                .rounded(px(8.))
                 .items_center()
-                .justify_between()
-                .child(zoom(1))
+                .justify_center()
+                .pointer_events(PointerEvents::None)
+                .bg(move || rgba(if light && active() { 0x525b64ff } else { 0 }))
                 .child(
                     text(move || {
                         ui.read(|s| {
@@ -483,9 +537,114 @@ fn framing(ui: Ui) -> impl IntoElement {
                         })
                     })
                     .text_size(px(12.))
-                    .text_color(rgb(crate::ui::palette().muted)),
-                )
-                .child(zoom(-1)),
+                    .text_color(move || rgb(if active() { 0xffffff } else { p.muted })),
+                ),
+        );
+    let base = view().items_center().justify_center();
+    if compact {
+        base.w(px(40.))
+            .h(px(40.))
+            .child(socket(44., 40., 12.).left(px(-2.)).top(px(0.)))
+            .child(cap)
+    } else {
+        base.size(px(ZOOM_WIDTH))
+            .child(socket(46., 44., 12.).left(px(1.)).top(px(2.)))
+            .child(cap)
+    }
+}
+
+pub(super) fn zoom_button(
+    ui: Ui,
+    delta: i32,
+    compact: bool,
+    offset: Signal<f32>,
+) -> nsh_base::ButtonElement {
+    let p = crate::ui::palette();
+    let disabled = move || ui.read(|s| !s.available(2));
+    let label = if delta > 0 { "Zoom in" } else { "Zoom out" };
+    let highlighted = move || {
+        ui.read(|s| s.zooming())
+            && if delta > 0 {
+                offset.get() < -0.1
+            } else {
+                offset.get() > 0.1
+            }
+    };
+    let tint = move || {
+        rgb(if disabled() {
+            p.border
+        } else if highlighted() {
+            0xffffff
+        } else {
+            p.subtle
+        })
+    };
+    let stroke = move || {
+        view()
+            .bg(tint)
+            .group_hover(move |s| s.bg(rgb(p.muted)))
+            .group_active(|s| s.bg(rgb(0xffffff)))
+    };
+    let mut icon = press_content(40.)
+        .size(px(if compact { 19. } else { 14. }))
+        .rounded_full()
+        .border_1()
+        .border_color(tint)
+        .group_hover(move |s| s.border_color(rgb(p.muted)))
+        .group_active(|s| s.border_color(rgb(0xffffff)))
+        .child(stroke().w(px(7.)).h(px(1.)));
+    if delta > 0 {
+        icon = icon.child(stroke().absolute().w(px(1.)).h(px(7.)));
+    }
+    if p.text == super::style::LIGHT.text {
+        icon = icon
+            .bg(move || rgba(if highlighted() { 0x525b64ff } else { 0 }))
+            .group_active(|s| s.bg(rgb(0x525b64)));
+    }
+    let button = fixed_button()
+        .rounded(px(12.))
+        .w(px(if compact { 40. } else { ZOOM_WIDTH }))
+        .h(px(if compact { 40. } else { 36. }))
+        .accessibility_label(super::tr(label))
+        .items_center()
+        .justify_center()
+        .disabled(disabled)
+        .on_press(move || ui.update(move |s| s.zoom(delta)))
+        .child(icon);
+    if compact {
+        button.tooltip(super::buttons::hint(label))
+    } else {
+        button
+    }
+}
+
+fn framing(ui: Ui) -> impl IntoElement {
+    let offset = signal(0_f32);
+    view()
+        .flex_row()
+        .h(px(192.))
+        .pb(px(28.))
+        .pr(px(4.))
+        .items_center()
+        .justify_center()
+        .gap(px(32.))
+        .child(joystick(ui))
+        .child(
+            view()
+                .w(px(ZOOM_WIDTH))
+                .h(px(ZOOM_HEIGHT))
+                .rounded(px(15.))
+                .bg(rgb(crate::ui::palette().control))
+                .items_center()
+                .justify_between()
+                .child(zoom_button(ui, 1, false, offset))
+                .child(zoom_button(ui, -1, false, offset))
+                .child(
+                    zoom_rocker(ui, false, offset)
+                        .absolute()
+                        .top(px((ZOOM_HEIGHT - ZOOM_WIDTH) / 2.))
+                        .left(px(0.)),
+                ),
         )
 }
 

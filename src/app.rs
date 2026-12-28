@@ -17,9 +17,15 @@ pub(crate) use preview::Preview;
 pub(crate) use readback::Readback;
 use scenes::preset_error;
 
+// Shared camera speed for joystick and zoom drags. 1.0 is full speed.
+// Button steps and visual travel are independent of this multiplier.
+const DRAG_SENSITIVITY: f32 = 0.65;
+
 pub(crate) struct Open360 {
     pending: Option<Readback>,
+    pending_zoom: Option<readback::PendingZoom>,
     pub(crate) stick: gimbal::Stick,
+    zoom_hold: Option<controls::ZoomHold>,
     renaming: bool,
     presets_revision: u64,
     cam: Option<Camera>,
@@ -92,7 +98,9 @@ impl Open360 {
         let load_error = presets.as_ref().err().map(preset_error);
         let mut s = Self {
             pending: None,
+            pending_zoom: None,
             stick: Default::default(),
+            zoom_hold: None,
             renaming: false,
             presets_revision: 0,
             cam: None,
@@ -207,6 +215,7 @@ impl Open360 {
 
     fn refresh(&mut self) {
         self.generation += 1;
+        self.pending_zoom = None;
         self.selected = None;
         self.stop_input();
         self.cancel();
@@ -248,11 +257,17 @@ impl Open360 {
             {
                 self.read_modes();
             }
-            for i in 0..3 {
-                if ok[i] {
-                    self.base[i] = v[i];
-                    self.v[i] = v[i];
-                }
+            self.merge_position(&v, &ok);
+        }
+    }
+
+    fn merge_position(&mut self, v: &Values, ok: &Availability) {
+        // Only delayed verification can reject a pending zoom. Immediate
+        // reads from buttons, presets and the joystick can lag the motor.
+        for i in 0..3 {
+            if ok[i] && (i != 2 || self.pending_zoom.is_none()) {
+                self.base[i] = v[i];
+                self.v[i] = v[i];
             }
         }
     }
@@ -347,6 +362,7 @@ impl Open360 {
     }
     pub(crate) fn install_connection(&mut self, c: Connection) {
         self.generation += 1;
+        self.pending_zoom = None;
         self.selected = None;
         self.stop_input();
         self.cancel();
