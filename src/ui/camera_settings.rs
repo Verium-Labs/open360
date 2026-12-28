@@ -10,7 +10,6 @@ use nsh_core::prelude::*;
 #[derive(Clone, Copy)]
 struct Pane {
     ui: Ui,
-    failed: Signal<bool>,
 }
 
 impl Pane {
@@ -19,14 +18,14 @@ impl Pane {
     }
 
     fn send(self, change: Change) {
-        self.failed
-            .set(!self.ui.update(|app| app.change_tracking(change)));
+        self.ui.update(|app| app.change_tracking(change));
     }
 
     fn speed(self, value: u8, name: &'static str) -> impl IntoElement {
         let p = palette();
         let checked = move || self.state().speed == Some(value);
-        let disabled = move || self.state().speed.is_none();
+        let disabled =
+            move || self.ui.read(|app| app.tracking_pending) || self.state().speed.is_none();
         checkable(AccessibilityRole::Radio, tr(name), checked)
             .h(px(26.))
             .gap(px(7.))
@@ -62,7 +61,9 @@ impl Pane {
     fn toggle(self, feature: Feature, name: &'static str, help: &'static str) -> impl IntoElement {
         let p = palette();
         let checked = move || self.state().enabled(feature) == Some(true);
-        let disabled = move || self.state().enabled(feature).is_none();
+        let disabled = move || {
+            self.ui.read(|app| app.tracking_pending) || self.state().enabled(feature).is_none()
+        };
         view()
             .gap(px(5.))
             .child(
@@ -119,8 +120,15 @@ impl Pane {
     fn adjustment(self) -> impl IntoElement {
         let p = palette();
         let draft = signal(None::<i16>);
-        let disabled = move || self.state().horizontal().is_none();
-        let current = move || draft.get().or_else(|| self.state().horizontal());
+        let disabled =
+            move || self.ui.read(|app| app.tracking_pending) || self.state().horizontal().is_none();
+        let current = move || {
+            if self.ui.read(|app| app.tracking_drag()) {
+                draft.get()
+            } else {
+                self.state().horizontal()
+            }
+        };
         let bar = slider()
             .min(-f64::from(FINE_LIMIT))
             .max(f64::from(FINE_LIMIT))
@@ -141,13 +149,14 @@ impl Pane {
             })
             .on_change(move |v: &SliderValue| {
                 if let SliderValue::Single(value) = *v {
-                    draft.set(Some(value as i16))
+                    draft.set(Some(value as i16));
+                    self.ui.update(|app| app.begin_tracking_drag());
                 }
             })
             .on_change_end(move |v: &SliderValue| {
                 if let SliderValue::Single(value) = *v {
                     draft.set(None);
-                    self.send(Change::Horizontal(value as i16));
+                    self.ui.update(|app| app.finish_tracking_drag(value as i16));
                 }
             });
         view()
@@ -188,10 +197,7 @@ impl Pane {
 
 pub(super) fn pane(ui: Ui) -> impl IntoElement {
     let p = palette();
-    let pane = Pane {
-        ui,
-        failed: signal(false),
-    };
+    let pane = Pane { ui };
     let title = move |name: &str| {
         text(tr(name))
             .font_weight(FontWeight::SEMIBOLD)
@@ -202,7 +208,7 @@ pub(super) fn pane(ui: Ui) -> impl IntoElement {
         .gap(px(16.))
         .child(title("Tracking Settings"))
         .child(when(
-            move || pane.failed.get(),
+            move || ui.read(|app| app.tracking_failed),
             move || {
                 text(tr("Camera did not confirm the change."))
                     .text_color(rgb(p.danger))

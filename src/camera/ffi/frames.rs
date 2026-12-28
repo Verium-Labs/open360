@@ -76,7 +76,8 @@ impl Frames {
             .rchunks_exact(w as usize * 4)
             .step_by(step as usize)
         {
-            for pixel in row.as_chunks::<4>().0.iter().step_by(step as usize) {
+            // Mirror only the self-view, leaving the camera's pixels intact.
+            for pixel in row.as_chunks::<4>().0.iter().step_by(step as usize).rev() {
                 rgba.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 255]);
             }
         }
@@ -131,6 +132,19 @@ mod tests {
             .unwrap()
             .to_rgb8();
         assert_eq!(image.into_raw(), [6, 5, 4, 3, 2, 1]);
+    }
+    #[test]
+    fn self_view_mirrors_both_hardware_orientations_without_changing_snapshots() {
+        let frames = Frames::new(2, 1, 32).unwrap();
+        for (left, right) in [(12, 34), (34, 12)] {
+            frames.publish(&[0, 0, left, 0, 0, 0, right, 0]);
+            let (_, _, display) = frames.display().unwrap();
+            assert_eq!(display, [right, 0, 0, 255, left, 0, 0, 255]);
+            let snapshot = image::load_from_memory(&frames.bmp().unwrap())
+                .unwrap()
+                .to_rgb8();
+            assert_eq!(snapshot.into_raw(), [left, 0, 0, right, 0, 0]);
+        }
     }
     #[test]
     fn device_loss_invalidates_even_a_recent_frame_and_ignores_late_callbacks() {

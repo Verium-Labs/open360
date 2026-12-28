@@ -62,6 +62,7 @@ pub fn window(ui: Ui) -> impl IntoElement {
         .open(ui.settings_open)
         .on_open_change(move |e| {
             if !e.open {
+                ui.update(super::Open360::stop_input);
                 ui.settings_window.replace(None);
             }
             ui.settings_open.set(e.open);
@@ -69,6 +70,13 @@ pub fn window(ui: Ui) -> impl IntoElement {
         .content(move || {
             let win = desktop::current_window();
             ui.settings_window.replace(Some(win.clone()));
+            win.on_focus_change(move |focused| {
+                if focused {
+                    ui.update(super::Open360::request_refresh);
+                } else {
+                    ui.update(super::Open360::stop_input);
+                }
+            });
             on_key("mod+w", move |_| win.close());
             let tab = signal(0usize);
             dynamic(move || {
@@ -95,7 +103,10 @@ fn content(ui: Ui, tab: Signal<usize>, index: usize) -> impl IntoElement {
                     .flex_row()
                     .items_center()
                     .bg(rgb(if i == index { p.control } else { p.panel }))
-                    .on_press(move || tab.set(i))
+                    .on_press(move || {
+                        ui.update(super::Open360::stop_input);
+                        tab.set(i);
+                    })
                     .child(icon(symbol, 19.))
                     .child(
                         text(tr(key))

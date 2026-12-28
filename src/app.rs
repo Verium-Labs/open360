@@ -14,7 +14,7 @@ use crate::{
 };
 pub(crate) use controls::Panel;
 pub(crate) use preview::Preview;
-pub(crate) use readback::Readback;
+pub(crate) use readback::{Readback, ReadbackQueue};
 use scenes::preset_error;
 
 // Shared camera speed for joystick and zoom drags. 1.0 is full speed.
@@ -46,7 +46,6 @@ pub(crate) struct Open360 {
     selecting: bool,
     preview: Preview,
     preview_format: (u32, u32),
-    mirrored: bool,
     #[cfg(target_os = "macos")]
     saving: Option<(std::sync::mpsc::Receiver<bool>, std::time::Instant)>,
     mic_enabled: bool,
@@ -59,8 +58,9 @@ pub(crate) struct Open360 {
     selected: Option<usize>,
     edit: Option<String>,
     remove: bool,
-    drag: Option<usize>,
-    #[cfg(windows)]
+    drag: Option<controls::Drag>,
+    pub(crate) tracking_pending: bool,
+    pub(crate) tracking_failed: bool,
     revisions: readback::Revisions,
     generation: u64,
     pub(crate) status: String,
@@ -75,7 +75,7 @@ impl Open360 {
         &self.v
     }
     pub(crate) fn available(&self, index: usize) -> bool {
-        self.ok[index]
+        self.ok[index] && !(index == crate::settings::HDR && self.tracking_pending)
     }
     pub(crate) fn connected(&self) -> bool {
         self.cam.is_some() && self.ok.iter().any(|ok| *ok)
@@ -126,7 +126,6 @@ impl Open360 {
             preview: Preview::Closed,
             preview_format: (1080, 30),
             panel: Some(Panel::Framing),
-            mirrored: false,
             #[cfg(target_os = "macos")]
             saving: None,
             mic_enabled: false,
@@ -139,7 +138,8 @@ impl Open360 {
             edit: None,
             remove: false,
             drag: None,
-            #[cfg(windows)]
+            tracking_pending: false,
+            tracking_failed: false,
             revisions: Default::default(),
             generation: 0,
             status: "Select Connect to read camera controls".into(),
@@ -163,7 +163,26 @@ impl Open360 {
         self.preview = Preview::Closed;
         self.cam = None;
         self.cam = Camera::open();
-        self.refresh()
+        self.initialize_controls()
+    }
+
+    fn initialize_controls(&mut self) {
+        self.generation += 1;
+        self.pending_zoom = None;
+        self.selected = None;
+        self.stop_input();
+        self.cancel();
+        self.ok = [false; COUNT];
+        self.tracking_failed = false;
+        self.tracking = Tracking::default();
+        self.mode = None;
+        self.framing = None;
+        if self.cam.is_some() {
+            self.status = "Connected".into();
+            self.request_refresh();
+        } else {
+            self.status = "Connect your original Insta360 Link".into();
+        }
     }
     pub(crate) fn device_id(&self) -> u32 {
         self.cam.as_ref().map_or(0, |c| c.id)
@@ -172,7 +191,8 @@ impl Open360 {
     /// Keep a working session if a stored slot points to an unplugged Link.
     /// The caller resumes a previously live preview after a successful switch.
     fn can_select_device(&mut self) -> bool {
-        if self.preview_busy()
+        if self.tracking_pending
+            || self.preview_busy()
             || self.demo
             || self.preview == Preview::Opening
             || self.switching.is_some()
@@ -191,7 +211,7 @@ impl Open360 {
             return false;
         }
         if id != 0 && id == self.device_id() {
-            self.refresh();
+            self.request_refresh();
             return false;
         }
         let Some(camera) = Camera::open_device(id) else {
@@ -201,16 +221,26 @@ impl Open360 {
         let resume = self.preview.is_live();
         self.preview = Preview::Closed;
         self.cam = Some(camera);
-        self.refresh();
+        self.initialize_controls();
         resume
     }
 
     pub(crate) fn change_tracking(&mut self, change: Change) -> bool {
-        #[cfg(windows)]
-        {
-            self.revisions.tracking += 1;
+        if self.tracking_pending {
+            return false;
         }
-        (self.demo || self.cam.is_some()) && self.tracking.apply(self.cam.as_ref(), change)
+        self.revisions.tracking += 1;
+        if self.demo {
+            self.tracking_failed = !self.tracking.apply(None, change);
+            return !self.tracking_failed;
+        }
+        if self.cam.is_none() {
+            return false;
+        }
+        self.tracking_failed = false;
+        self.tracking_pending = true;
+        self.request_change(change);
+        true
     }
 
     fn refresh(&mut self) {
@@ -244,10 +274,7 @@ impl Open360 {
     }
 
     fn sync_position(&mut self) {
-        #[cfg(windows)]
-        {
-            self.revisions.position += 1;
-        }
+        self.revisions.position += 1;
         if let Some(c) = &self.cam {
             let (v, ok) = c.read();
             // The camera can change modes outside the app. Confirm Overhead
@@ -337,7 +364,7 @@ impl Open360 {
                 resume
             }
             Ok(None) => {
-                self.refresh();
+                self.request_refresh();
                 false
             }
             Err(_) => {
@@ -367,6 +394,7 @@ impl Open360 {
         self.stop_input();
         self.cancel();
         self.retry_device = c.camera.id;
+        self.tracking_failed = false;
         self.cam = Some(c.camera);
         self.mode = c.mode;
         self.framing = c.framing;

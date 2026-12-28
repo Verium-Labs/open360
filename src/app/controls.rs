@@ -1,6 +1,12 @@
 use super::Open360;
 use std::time::{Duration, Instant};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Drag {
+    Image(usize),
+    Tracking,
+}
+
 pub(super) struct ZoomHold {
     start: Instant,
     last: Instant,
@@ -43,16 +49,35 @@ impl Open360 {
         self.drag = None;
     }
 
+    pub(crate) fn adjusting(&self) -> bool {
+        self.drag.is_some() || self.zooming()
+    }
+
+    pub(crate) fn begin_tracking_drag(&mut self) {
+        self.drag = Some(Drag::Tracking);
+    }
+
+    pub(crate) fn tracking_drag(&self) -> bool {
+        self.drag == Some(Drag::Tracking)
+    }
+
+    pub(crate) fn finish_tracking_drag(&mut self, value: i16) {
+        if self.tracking_drag() {
+            self.drag = None;
+            self.change_tracking(super::Change::Horizontal(value));
+        }
+    }
+
     pub(crate) fn begin_drag(&mut self, index: usize) {
-        self.drag = Some(index);
+        self.drag = Some(Drag::Image(index));
     }
 
     pub(crate) fn dragging(&self, index: usize) -> bool {
-        self.drag == Some(index)
+        self.drag == Some(Drag::Image(index))
     }
 
     pub(crate) fn finish_drag(&mut self, i: usize, value: i32) {
-        if self.drag != Some(i) {
+        if !self.dragging(i) {
             return;
         }
         self.drag = None;
@@ -72,7 +97,7 @@ impl Open360 {
 
     pub(crate) fn toggle_setting(&mut self, i: usize) {
         let (lo, hi) = LIMITS[i];
-        if !self.ok[i] {
+        if !self.available(i) {
             return;
         }
         self.v[i] = if i == 14 {
@@ -85,6 +110,10 @@ impl Open360 {
         self.send();
     }
     pub(crate) fn reset_controls(&mut self, panel: Panel) {
+        if panel == Panel::Image && self.tracking_pending {
+            self.status = "Some controls unavailable".into();
+            return;
+        }
         self.stop_input();
         let indices = match panel {
             Panel::Framing => 0..3,
@@ -299,4 +328,21 @@ fn rocker_reverses_and_stops_on_timeout_or_disconnect() {
     assert!(!app.repeat_zoom(start));
     assert!(app.begin_zoom().is_none());
     assert_eq!(app.v[2], 200);
+}
+
+#[test]
+fn shared_feature_write_blocks_hdr_and_partial_presets() {
+    let mut app = Open360::new(true);
+    app.tracking_pending = true;
+    app.v[9] += 1;
+    let before = app.v;
+    assert!(!app.available(crate::settings::HDR));
+    app.toggle_setting(crate::settings::HDR);
+    app.reset_controls(Panel::Image);
+    app.recall(1);
+    assert_eq!(app.v, before);
+    app.tracking_pending = false;
+    assert!(app.available(crate::settings::HDR));
+    app.toggle_setting(crate::settings::HDR);
+    assert_ne!(app.v, before);
 }

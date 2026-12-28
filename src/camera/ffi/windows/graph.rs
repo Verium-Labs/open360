@@ -89,52 +89,8 @@ fn configure(
         None
     }
 }
-struct Flip {
-    control: IAMVideoControl,
-    pin: IPin,
-    original: i32,
-}
-impl Flip {
-    fn new(builder: &ICaptureGraphBuilder2, source: &IBaseFilter) -> Option<Self> {
-        unsafe {
-            let pin = builder
-                .FindPin(
-                    source,
-                    PINDIR_OUTPUT,
-                    Some(&PIN_CATEGORY_PREVIEW),
-                    Some(&MEDIATYPE_Video),
-                    false,
-                    0,
-                )
-                .ok()?;
-            let control = source.cast::<IAMVideoControl>().ok()?;
-            if control.GetCaps(&pin).ok()? & VideoControlFlag_FlipHorizontal.0 == 0 {
-                return None;
-            }
-            let original = control.GetMode(&pin).ok()?;
-            Some(Self {
-                control,
-                pin,
-                original,
-            })
-        }
-    }
-    fn set(&self, enabled: bool) -> Option<()> {
-        unsafe {
-            let mode = self.control.GetMode(&self.pin).ok()?;
-            let flag = VideoControlFlag_FlipHorizontal.0;
-            let next = if enabled { mode | flag } else { mode & !flag };
-            if mode != next {
-                self.control.SetMode(&self.pin, next).ok()?
-            }
-            Some(())
-        }
-    }
-}
-
 pub(in crate::camera::ffi) struct Session {
     pub(super) recorder: Recorder,
-    flip: Option<Flip>,
     run: IMediaControl,
 
     graph: IGraphBuilder,
@@ -145,7 +101,6 @@ pub(in crate::camera::ffi) struct Session {
 impl Drop for Session {
     fn drop(&mut self) {
         self.stop();
-        self.mirror(self.initial_mirror());
         unsafe {
             let _ = self.run.Stop();
             let _ = self.graph.RemoveFilter(&self._device.filter);
@@ -157,16 +112,12 @@ impl Session {
         let device = device::bind(id)?;
         let source = &device.filter;
         unsafe {
-            let (graph, builder, grabber) = create_graph(source, height, fps, deadline)?;
+            let (graph, grabber) = create_graph(source, height, fps, deadline)?;
             let run = graph.cast::<IMediaControl>().ok()?;
-            stage(deadline, "Preview pin")?;
-            let flip = Flip::new(&builder, source);
-            drop(builder);
             let session = Self {
                 graph,
                 run,
 
-                flip,
                 recorder: Recorder::new(grabber)?,
 
                 _device: device,
@@ -205,21 +156,13 @@ impl Session {
         }
         false
     }
-    pub(super) fn initial_mirror(&self) -> bool {
-        self.flip
-            .as_ref()
-            .is_some_and(|f| f.original & VideoControlFlag_FlipHorizontal.0 != 0)
-    }
-    pub(in crate::camera::ffi) fn mirror(&self, enabled: bool) -> bool {
-        self.flip.as_ref().is_some_and(|f| f.set(enabled).is_some())
-    }
 }
 fn create_graph(
     source: &IBaseFilter,
     height: u32,
     fps: u32,
     deadline: Instant,
-) -> Option<(IGraphBuilder, ICaptureGraphBuilder2, Grabber)> {
+) -> Option<(IGraphBuilder, Grabber)> {
     unsafe {
         stage(deadline, "Create graph")?;
         let graph: IGraphBuilder =
@@ -246,6 +189,6 @@ fn create_graph(
                 &sink,
             )
             .ok()?;
-        Some((graph, builder, grabber))
+        Some((graph, grabber))
     }
 }

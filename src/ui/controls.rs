@@ -235,7 +235,14 @@ fn header(ui: Ui, panel: Panel) -> impl IntoElement {
                     expanded: Some(open()),
                     ..Default::default()
                 })
-                .on_press(move |_: &()| ui.update(move |s| s.toggle_panel(panel)))
+                .on_press(move |_: &()| {
+                    ui.update(move |s| {
+                        s.toggle_panel(panel);
+                        if s.panel() == Some(panel) {
+                            s.request_refresh();
+                        }
+                    })
+                })
                 .child(
                     text(label)
                         .flex_1()
@@ -694,7 +701,9 @@ pub fn image_controls(ui: Ui) -> impl IntoElement {
 
 pub fn controls(ui: Ui) -> impl IntoElement {
     current_window().on_focus_change(move |focused| {
-        if !focused {
+        if focused {
+            ui.update(super::Open360::request_refresh);
+        } else {
             ui.update(|s| {
                 s.stop_input();
             });

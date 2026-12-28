@@ -116,23 +116,6 @@ impl Camera {
     pub fn preview_size(&self) -> Option<(u32, u32)> {
         self.preview.borrow().as_ref()?.size()
     }
-    pub fn apply_initial_mirror(&self, desired: bool) -> bool {
-        #[cfg(windows)]
-        return self
-            .preview
-            .borrow()
-            .as_ref()
-            .is_some_and(|p| p.mirrored == desired);
-        #[cfg(target_os = "macos")]
-        {
-            !desired || self.set_mirrored(desired)
-        }
-    }
-    #[cfg(target_os = "macos")]
-    pub fn set_mirrored(&self, enabled: bool) -> bool {
-        self.with_preview(move |p| p.mirror(enabled))
-            .unwrap_or(false)
-    }
     pub fn recording(&self) -> bool {
         // Start opens the sample gate before the worker can acknowledge it.
         // Expose Stop immediately, even while the clock is still pending.
