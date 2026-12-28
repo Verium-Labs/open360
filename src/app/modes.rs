@@ -38,19 +38,31 @@ impl Open360 {
         self.switching.is_some()
     }
 
-    pub(crate) fn verify_mode(&mut self) {
-        let Some(target) = self.switching.take() else {
-            return;
+    // The Link can still report a transitional mode while the gimbal
+    // returns from Overhead. Allow one more read without resending the command.
+    pub(crate) fn verify_mode(&mut self, allow_retry: bool) -> bool {
+        let Some(target) = self.switching else {
+            return false;
         };
         self.read_modes();
+        if allow_retry
+            && (self.mode.is_none() || (target == Mode::Normal && self.mode != Some(target)))
+        {
+            return true;
+        }
+        self.switching = None;
         if self.drag.is_none() {
             self.sync_position();
         }
-        if self.mode != Some(target) {
+        if target == Mode::Normal && self.mode == Some(Mode::Tracking) {
+            // Tracking can also be activated by gesture. Do not silently cancel it.
+            self.status = "Tracking is active. Click AI Tracking to turn it off.".into();
+        } else if self.mode != Some(target) {
             self.status = "Mode unconfirmed. Check the stream and refresh.".into();
         } else if self.status == "Switching camera mode…" {
             self.status.clear();
         }
+        false
     }
 
     pub(crate) fn set_framing(&mut self, frame: u8) {
@@ -90,4 +102,31 @@ fn modes_are_exclusive_and_toggle_off_without_changing_scene_values() {
     app.toggle_mode(Mode::Overhead);
     assert_eq!(app.mode, Some(Mode::Normal));
     assert_eq!(app.v, initial);
+}
+
+#[test]
+fn transitional_mode_gets_one_more_read() {
+    let mut app = Open360::new(true);
+    app.switching = Some(Mode::Normal);
+    app.mode = None;
+    assert!(app.verify_mode(true));
+    assert_eq!(app.switching, Some(Mode::Normal));
+    app.mode = Some(Mode::Normal);
+    assert!(!app.verify_mode(false));
+    assert!(app.switching.is_none());
+}
+
+#[test]
+fn returning_to_normal_reports_tracking_without_overriding_it() {
+    let mut app = Open360::new(true);
+    app.switching = Some(Mode::Normal);
+    app.mode = None;
+    assert!(app.verify_mode(true));
+    app.mode = Some(Mode::Tracking);
+    assert!(!app.verify_mode(false));
+    assert!(app.switching.is_none());
+    assert_eq!(app.mode, Some(Mode::Tracking));
+    assert!(app.status.contains("Tracking is active"));
+    app.toggle_mode(Mode::Tracking);
+    assert_eq!(app.mode, Some(Mode::Normal));
 }

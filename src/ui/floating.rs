@@ -289,7 +289,7 @@ fn framing(ui: Ui) -> impl IntoElement {
         .flex_row()
         .items_center()
         .child(view().mx(px(18.)).child(stick))
-        .child(zoom(10))
+        .child(zoom(1))
         .child(
             view()
                 .w(px(40.))
@@ -300,7 +300,7 @@ fn framing(ui: Ui) -> impl IntoElement {
                     text(move || {
                         ui.read(|s| {
                             if s.available(2) {
-                                format!("{:.1}x", s.values()[2] as f32 / 100.)
+                                controls::value(2, s.values()[2])
                             } else {
                                 "—".into()
                             }
@@ -310,7 +310,7 @@ fn framing(ui: Ui) -> impl IntoElement {
                     .text_color(rgb(crate::ui::palette().muted)),
                 ),
         )
-        .child(zoom(-10))
+        .child(zoom(-1))
         .child(
             view().ml(px(8.)).child(
                 action("Reset view", RESET, 40.)

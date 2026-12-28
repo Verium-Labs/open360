@@ -12,7 +12,15 @@ pub(super) fn toggle(ui: Ui, mode: Mode) {
     if ui.update(|s| s.toggle_mode(mode)) {
         ui.owner.run(|| {
             set_timeout(std::time::Duration::from_millis(1700), move || {
-                ui.update(super::Open360::verify_mode)
+                if ui.update(|s| s.verify_mode(true)) {
+                    ui.owner.run(|| {
+                        set_timeout(std::time::Duration::from_millis(1200), move || {
+                            ui.update(|s| {
+                                s.verify_mode(false);
+                            });
+                        })
+                    });
+                }
             })
         });
     }

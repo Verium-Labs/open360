@@ -91,7 +91,7 @@ impl Open360 {
             return;
         }
         let mut next = self.presets.clone();
-        let (values, framing) = merge_camera(next[i].values, self.v, self.ok);
+        let (values, framing) = merge_camera(next[i].values, self.v, self.ok, self.live_overhead());
         next[i].values = values;
         if !self.persist(next) {
             return;
@@ -135,7 +135,7 @@ impl Open360 {
     }
     pub(crate) fn save(&mut self) {
         self.sync_position();
-        if !self.renaming && self.ok[1] && crate::settings::parked(&self.v) {
+        if !self.renaming && self.ok[1] && crate::settings::parked(&self.v, self.live_overhead()) {
             self.status = "Open preview before saving a parked camera".into();
             return;
         }
@@ -220,4 +220,27 @@ fn demo_scene_creation_rename_and_thumbnail() {
     assert_eq!(s.v, saved);
     s.cancel();
     assert!(!s.renaming && !s.remove && s.edit.is_none());
+}
+
+#[test]
+fn deep_tilt_is_saved_and_updated_only_in_live_overhead() {
+    let mut s = Open360::new(true);
+    s.mode = Some(crate::camera::Mode::Overhead);
+    s.preview = super::Preview::Closed;
+    s.v[1] = -315720;
+    let index = s.presets.len();
+    s.start_new();
+    s.change_name("Overhead");
+    s.save();
+    assert_eq!(s.presets.len(), index);
+    s.preview = super::Preview::Live(None);
+    s.save();
+    assert_eq!(s.presets[index].values[1], -315720);
+    s.v[1] = -312120;
+    s.update_camera(index);
+    assert_eq!(s.presets[index].values[1], -312120);
+    s.preview = super::Preview::Closed;
+    s.v[1] = -292680;
+    s.update_camera(index);
+    assert_eq!(s.presets[index].values[1], -312120);
 }

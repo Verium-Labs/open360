@@ -1,14 +1,15 @@
-// Original Link (4c01) extension unit 9, per link-ctl 2.2.1.
+// Original Link (4c01) extension unit 9.
 // Mode changes are commands, independent of the 17 saved scene controls.
 use super::Camera;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub(crate) enum Mode {
-    Normal,
-    Tracking,
-    Whiteboard,
-    Overhead,
-    DeskView,
+    Normal = 0,
+    Tracking = 1,
+    Whiteboard = 4,
+    Overhead = 5,
+    DeskView = 6,
 }
 
 const MODE_LEN: usize = 52;
@@ -18,13 +19,17 @@ const FRAME: (i32, i32, usize) = (9, 19, 1);
 impl Mode {
     fn packet(self) -> [u8; MODE_LEN] {
         let mut bytes = [0; MODE_LEN];
-        bytes[..2].copy_from_slice(&match self {
-            Self::Normal => [0, 0],
-            Self::Tracking => [1, 0],
-            Self::Whiteboard => [4, 1],
-            Self::Overhead => [5, 3],
-            Self::DeskView => [6, 0x10],
-        });
+        bytes[0] = self as u8;
+        if self == Self::Whiteboard {
+            bytes[1] = 1;
+        }
+        if matches!(self, Self::Normal | Self::Overhead | Self::DeskView) {
+            // Link Controller leaves the 36-byte board region empty and
+            // supplies three default framing values after it on the 4c01.
+            for field in bytes[38..50].as_chunks_mut::<4>().0 {
+                *field = 3610_i32.to_le_bytes();
+            }
+        }
         bytes
     }
 
@@ -39,7 +44,7 @@ impl Mode {
             Self::DeskView,
         ]
         .into_iter()
-        .find(|mode| mode.packet()[0] == bytes[0])
+        .find(|mode| *mode as u8 == bytes[0])
     }
 }
 
@@ -72,11 +77,14 @@ fn original_link_mode_packets() {
         (Mode::Normal, [0, 0]),
         (Mode::Tracking, [1, 0]),
         (Mode::Whiteboard, [4, 1]),
-        (Mode::Overhead, [5, 3]),
-        (Mode::DeskView, [6, 16]),
+        (Mode::Overhead, [5, 0]),
+        (Mode::DeskView, [6, 0]),
     ] {
         let mut expected = [0; 52];
         expected[..2].copy_from_slice(&header);
+        if matches!(mode, Mode::DeskView | Mode::Overhead | Mode::Normal) {
+            expected[38..50].copy_from_slice(&[0x1a, 0x0e, 0, 0].repeat(3));
+        }
         assert_eq!(mode.packet(), expected);
         assert_eq!(Mode::decode(&expected), Some(mode));
     }

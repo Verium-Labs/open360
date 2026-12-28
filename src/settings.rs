@@ -54,13 +54,18 @@ pub fn active(i: usize, v: &Values) -> bool {
 pub fn valid(v: &Values) -> bool {
     v.iter().zip(LIMITS).all(|(n, (a, b))| (a..=b).contains(n))
 }
-// A parked Link reports privacy tilt and 1x zoom. Never save those as framing.
-pub fn parked(values: &Values) -> bool {
-    values[1] < -260_000
+// Live Overhead overlaps the privacy tilt range.
+pub fn parked(values: &Values, live_overhead: bool) -> bool {
+    !live_overhead && values[1] < -260_000
 }
 
-pub fn merge_camera(old: Values, camera: Values, ok: Availability) -> (Values, bool) {
-    let framing = ok[0] && ok[1] && ok[2] && !parked(&camera);
+pub fn merge_camera(
+    old: Values,
+    camera: Values,
+    ok: Availability,
+    live_overhead: bool,
+) -> (Values, bool) {
+    let framing = ok[0] && ok[1] && ok[2] && !parked(&camera, live_overhead);
     let mut merged = old;
     for i in 0..COUNT {
         if ok[i] && (i >= 3 || framing) {
@@ -89,13 +94,13 @@ fn update_from_camera_preserves_unreadable_controls_and_parked_position() {
     actual[10] = 70;
     let mut ok = [true; COUNT];
     ok[9] = false;
-    let (merged, framed) = merge_camera(original, actual, ok);
+    let (merged, framed) = merge_camera(original, actual, ok, false);
     assert!(!framed);
     assert_eq!(&merged[0..3], &original[0..3]);
     assert_eq!(merged[9], 42);
     assert_eq!(merged[10], 70);
     actual[1] = 3600;
-    let (merged, framed) = merge_camera(original, actual, ok);
+    let (merged, framed) = merge_camera(original, actual, ok, false);
     assert!(framed);
     assert_eq!(&merged[0..3], &actual[0..3]);
 }
