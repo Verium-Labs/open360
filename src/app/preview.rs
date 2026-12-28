@@ -1,5 +1,8 @@
 use super::Open360;
-use crate::camera;
+use crate::camera::{
+    self,
+    tracking::{Change, Feature},
+};
 #[cfg(windows)]
 use camera::Action;
 
@@ -42,8 +45,9 @@ impl Open360 {
     }
 
     pub(crate) fn mirrored(&self) -> bool {
-        self.mirrored
+        self.tracking.enabled(Feature::Mirror).unwrap_or(false)
     }
+
     pub(crate) fn snapshot(&self) -> Option<Vec<u8>> {
         self.cam.as_ref()?.snapshot()
     }
@@ -130,11 +134,6 @@ impl Open360 {
             }
         }
         self.status = match action {
-            Action::Mirror(value) if ok => {
-                self.mirrored = value;
-                "Preview on"
-            }
-            Action::Mirror(_) => "Horizontal flip unavailable for this preview",
             Action::Stop if ok => "Recording saved",
             Action::Mic(_) if !ok && !self.mic_dirty => {
                 self.mic_enabled = false;
@@ -164,29 +163,18 @@ impl Open360 {
     }
 
     pub(crate) fn can_flip(&self) -> bool {
-        #[cfg(windows)]
-        return self.preview != Preview::Opening && !self.preview_busy();
-        #[cfg(target_os = "macos")]
-        true
+        self.preview != Preview::Opening
+            && !self.preview_busy()
+            && !self.tracking_pending
+            && (self.demo || self.cam.is_some())
+            && self.tracking.enabled(Feature::Mirror).is_some()
     }
     pub(crate) fn flip(&mut self) {
         if !self.can_flip() {
             return;
         }
-        let next = !self.mirrored;
-        #[cfg(windows)]
-        if self.preview.is_live() {
-            if let Some(camera) = &self.cam {
-                camera.command(Action::Mirror(next));
-            }
-            return;
-        }
-        #[cfg(target_os = "macos")]
-        if self.preview.is_live() && self.cam.as_ref().is_some_and(|c| !c.set_mirrored(next)) {
-            self.status = "Horizontal flip unavailable for this preview".into();
-            return;
-        }
-        self.mirrored = next;
+        let next = !self.mirrored();
+        self.change_tracking(Change::Enable(Feature::Mirror, next));
     }
     /// Returns true when the view should request a native preview target.
     pub(crate) fn toggle_preview(&mut self) -> bool {
@@ -253,14 +241,8 @@ impl Open360 {
                 let Some(c) = &self.cam else { return };
                 c.preview(target);
                 self.preview = Preview::Live(c.preview_size());
-                let failed = !c.apply_initial_mirror(self.mirrored);
                 self.refresh_after_preview();
-                if failed {
-                    self.mirrored = !self.mirrored;
-                    "Horizontal flip unavailable for this preview"
-                } else {
-                    "Preview on"
-                }
+                "Preview on"
             }
             Err(PreviewError::TimedOut) => "Preview timed out. Check the camera and try again.",
             #[cfg(target_os = "macos")]
@@ -665,4 +647,19 @@ fn mirror_choice_stays_fixed_during_graph_start_and_commands() {
     assert!(!app.can_flip());
     assert!(app.poll_preview());
     assert!(app.can_flip());
+}
+
+#[test]
+fn flip_uses_camera_features_even_without_a_preview() {
+    let mut app = Open360::new(true);
+    assert_eq!(app.preview(), Preview::Closed);
+    app.flip();
+    assert_eq!(app.tracking.enabled(Feature::Mirror), Some(true));
+    assert!(app.mirrored());
+    app.flip();
+    assert!(!app.mirrored());
+    app.tracking = Default::default();
+    assert!(!app.can_flip());
+    app.flip();
+    assert_eq!(app.tracking.enabled(Feature::Mirror), None);
 }

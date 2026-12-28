@@ -50,7 +50,6 @@ pub(crate) fn toggle(ui: Ui, host: ElementRef) {
                             .ok_or(camera::PreviewError::Unavailable)?,
                         ui.read(|s| s.device_id()),
                         ui.read(|s| s.preview_format()),
-                        ui.read(|s| s.mirrored()),
                     )
                     .await
                 }
@@ -62,7 +61,6 @@ pub(crate) fn toggle(ui: Ui, host: ElementRef) {
                             node,
                             ui.read(|s| s.device_id()),
                             ui.read(|s| s.preview_format()),
-                            ui.read(|s| s.mirrored()),
                         )
                         .await
                     }

@@ -10,7 +10,6 @@ use objc2_av_foundation::*;
 use objc2_core_foundation::CGAffineTransform;
 use objc2_core_media::*;
 use objc2_foundation::{NSArray, NSString};
-use objc2_quartz_core::CATransaction;
 use std::{
     sync::{Arc, LazyLock, mpsc},
     time::Duration,
@@ -129,26 +128,6 @@ struct Surface {
     host: Retained<NSView>,
     layer: Retained<AVCaptureVideoPreviewLayer>,
 }
-impl Surface {
-    fn mirror(&self, enabled: bool) {
-        CATransaction::begin();
-        CATransaction::setDisableActions(true);
-        unsafe {
-            if let Some(c) = self
-                .layer
-                .connection()
-                .filter(|c| c.isVideoMirroringSupported())
-            {
-                c.setAutomaticallyAdjustsVideoMirroring(false);
-                c.setVideoMirrored(enabled);
-            } else {
-                self.layer
-                    .setAffineTransform(scale(if enabled { -1. } else { 1. }, 1.));
-            }
-        }
-        CATransaction::commit();
-    }
-}
 fn scale(a: f64, d: f64) -> CGAffineTransform {
     CGAffineTransform {
         a,
@@ -203,12 +182,6 @@ impl Session {
     fn size(&self) -> (u32, u32) {
         unsafe { dimensions(&self.device.activeFormat()) }
     }
-    pub(super) fn mirror(&self, enabled: bool) -> bool {
-        let ui = self.surface.clone();
-        DispatchQueue::main()
-            .exec_async(move || ui.get(MainThreadMarker::new().unwrap()).mirror(enabled));
-        true
-    }
 }
 impl Drop for Session {
     fn drop(&mut self) {
@@ -236,7 +209,6 @@ pub async fn preview_target(
     node: nsh_core::NodeId,
     port: u32,
     (height, fps): (u32, u32),
-    _mirror: bool,
 ) -> Result<PreviewTarget, PreviewError> {
     // All starts and stops share one serial queue. Reserve it before allocating
     // an AV session so retries behind a stalled driver cannot pile up.
@@ -275,6 +247,14 @@ pub async fn preview_target(
         configure(&device, &session, height, fps)?;
         let layer = AVCaptureVideoPreviewLayer::layerWithSession(&session);
         layer.setVideoGravity(AVLayerVideoGravityResizeAspect.ok_or(PreviewError::Unavailable)?);
+        // Match the macOS self-view independently of the Link's hardware flip.
+        // Only the preview connection is mirrored, never the capture outputs.
+        if let Some(connection) = layer.connection().filter(|c| c.isVideoMirroringSupported()) {
+            connection.setAutomaticallyAdjustsVideoMirroring(false);
+            connection.setVideoMirrored(true);
+        } else {
+            layer.setAffineTransform(scale(-1., 1.));
+        }
         layer.setCornerRadius(9.);
         layer.setMasksToBounds(true);
         let host = NSView::initWithFrame(NSView::alloc(mtm), parent.bounds());
@@ -283,7 +263,6 @@ pub async fn preview_target(
         host.setWantsLayer(true);
         parent.addSubview(&host);
         let surface = Arc::new(MainThreadBound::new(Surface { host, layer }, mtm));
-        surface.get(mtm).mirror(false);
         let ui = surface.clone();
         let video = Video(session.clone());
         let (tx, rx) = mpsc::channel();

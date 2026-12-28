@@ -46,14 +46,12 @@ pub(crate) enum Action {
     Start(std::path::PathBuf),
     Stop,
     Pause,
-    Mirror(bool),
     Mic(Option<String>),
 }
 pub struct PreviewTarget {
     commands: mpsc::Sender<Command>,
     pub(super) frames: Frames,
     pub(super) gate: recording::CaptureGate,
-    pub(super) mirrored: bool,
     pending: Option<worker::Pending<(Action, bool)>>,
 }
 impl Drop for PreviewTarget {
@@ -75,7 +73,6 @@ impl PreviewTarget {
             commands,
             gate,
             frames,
-            mirrored: false,
             pending: Some(pending),
         }
     }
@@ -107,7 +104,6 @@ impl PreviewTarget {
                         session.pause(!paused);
                         true
                     }
-                    Action::Mirror(value) => session.mirror(*value),
                     Action::Mic(id) => session.set_mic(id.as_deref()).is_ok(),
                 };
                 tx.complete((action, ok));
@@ -152,7 +148,6 @@ pub async fn preview_target(
     worker: worker::PreviewWorker,
     id: u32,
     (height, fps): (u32, u32),
-    mirror: bool,
 ) -> Result<PreviewTarget, PreviewError> {
     nsh_core::prelude::blocking(move || {
         let result = worker.start(deadline, move |tx| {
@@ -168,14 +163,6 @@ pub async fn preview_target(
             let Some(mut session) = Session::open(id, height, fps, deadline) else {
                 return;
             };
-            if stage(deadline, "Mirror").is_none() {
-                return;
-            }
-            let mirrored = if session.mirror(mirror) {
-                mirror
-            } else {
-                session.initial_mirror()
-            };
             if !session.recorder.frames.ready() {
                 return;
             }
@@ -186,7 +173,6 @@ pub async fn preview_target(
                     frames: session.recorder.frames.clone(),
                     gate: session.recorder.gate.clone(),
                     pending: None,
-                    mirrored,
                 })
                 .is_ok()
             {
@@ -239,13 +225,12 @@ mod tests {
             gate: Default::default(),
             frames: frames.clone(),
             pending: None,
-            mirrored: false,
         };
         target.gate.start();
         target.gate.allow_audio();
         let callback_gate = target.gate.clone();
         assert!(callback_gate.video());
-        target.submit(Action::Mirror(true), false);
+        target.submit(Action::Pause, false);
         assert!(target.busy());
         assert!(target.poll().is_none());
         frames.disconnect();
@@ -263,7 +248,6 @@ mod tests {
             gate: Default::default(),
             frames,
             pending: None,
-            mirrored: false,
         };
         assert!(target.poll().is_none());
         drop(queue);

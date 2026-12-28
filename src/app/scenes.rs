@@ -170,6 +170,12 @@ impl Open360 {
         self.persist(next);
     }
     pub(crate) fn recall(&mut self, i: usize) {
+        // Presets can write HDR, which shares the flip/tracking register.
+        // Reject the whole recall before moving the gimbal or changing values.
+        if self.tracking_pending {
+            self.status = "Some controls unavailable".into();
+            return;
+        }
         self.sync_position();
         if !self.ok.iter().any(|x| *x) {
             self.status = "Connect the camera first".into();

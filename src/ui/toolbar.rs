@@ -108,6 +108,11 @@ fn column(ui: Ui, host: ElementRef, column: Column) -> impl IntoElement {
 fn settings(ui: Ui, host: ElementRef) -> impl IntoElement {
     let on = move || ui.read(|s| s.mirrored());
     popover()
+        .on_open_change(move |event: &nsh_base::PopoverEvent| {
+            if matches!(event, nsh_base::PopoverEvent::OpenChange(true, _)) {
+                ui.update(super::Open360::request_features);
+            }
+        })
         .placement(Placement::Top)
         .offset(px(4.))
         .trigger(

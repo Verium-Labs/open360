@@ -5,7 +5,7 @@ use crate::settings::{COUNT, Values};
 const PAN: usize = 0;
 const TILT: usize = 1;
 const COMPENSATION: usize = 6;
-const HDR: usize = 15;
+use crate::settings::HDR;
 const HDR_BIT: u8 = 1 << 2;
 type Register = (i32, i32, usize); // unit, selector, payload length
 const REGS: [Register; COUNT] = [
@@ -43,9 +43,17 @@ impl Camera {
     pub(super) fn write_control(&self, index: usize, values: &Values) -> bool {
         let mut bytes = [0; 8];
         // HDR shares a register with unrelated flags. Preserve them on write.
-        if index == HDR && !self.transfer(false, REGS[HDR], &mut bytes) {
-            return false;
-        }
+        let _guard = if index == HDR {
+            let Ok(guard) = super::tracking::FEATURE_WRITE.try_lock() else {
+                return false;
+            };
+            if !self.transfer(false, REGS[HDR], &mut bytes) {
+                return false;
+            }
+            Some(guard)
+        } else {
+            None
+        };
         encode(index, values, &mut bytes);
         let register = if index == PAN {
             WRITE_POSITION

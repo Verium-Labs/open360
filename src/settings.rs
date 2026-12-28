@@ -1,4 +1,5 @@
 //! Control order is shared by the device protocol and portable presets.
+pub const HDR: usize = 15;
 pub const COUNT: usize = 17;
 pub type Availability = [bool; COUNT];
 pub type Values = [i32; COUNT];

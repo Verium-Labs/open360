@@ -237,7 +237,9 @@ pub fn window(ui: Ui, compact: Signal<bool>) -> impl IntoElement {
             };
             let win = desktop::current_window();
             win.on_focus_change(move |focused| {
-                if !focused {
+                if focused {
+                    ui.update(super::Open360::request_refresh);
+                } else {
                     ui.update(|s| s.stop_input())
                 }
             });

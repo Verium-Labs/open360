@@ -28,6 +28,7 @@ pub use view::run;
 struct WindowState {
     app: Open360,
     thumbs: Vec<Option<ImageSrc>>,
+    queue: crate::app::ReadbackQueue,
 }
 
 // A window owns the camera and its timers. Signals hold only copyable handles,
@@ -45,9 +46,11 @@ struct Ui {
 }
 impl Ui {
     fn new(demo: bool, style: Signal<u64>) -> Self {
-        let app = Open360::new(demo);
-        Self {
+        let mut app = Open360::new(demo);
+        let initial = app.take_readback();
+        let ui = Self {
             state: stored(WindowState {
+                queue: Default::default(),
                 thumbs: photos::thumbnails(&app),
                 app,
             }),
@@ -58,7 +61,11 @@ impl Ui {
             stick_offset: signal((0., 0.)),
             settings_open: signal(false),
             settings_window: stored(None),
+        };
+        if let Some(job) = initial {
+            ui.schedule(job);
         }
+        ui
     }
     // Rebuild presentation only, keeping the native camera host and session alive.
     fn styled<E: nsh_core::element::IntoElement>(
@@ -90,14 +97,21 @@ impl Ui {
         }
     }
     fn update<T>(self, f: impl FnOnce(&mut Open360) -> T) -> T {
-        let (output, pending, dragging) = self.state.with(|WindowState { app: s, thumbs }| {
-            let revision = s.presets_revision();
-            let output = f(s);
-            if revision != s.presets_revision() {
-                *thumbs = photos::thumbnails(s);
-            }
-            (output, s.take_readback(), s.stick.dragging())
-        });
+        let (output, pending, dragging, released) =
+            self.state.with(|WindowState { app: s, thumbs, .. }| {
+                let adjusting = s.adjusting();
+                let revision = s.presets_revision();
+                let output = f(s);
+                if revision != s.presets_revision() {
+                    *thumbs = photos::thumbnails(s);
+                }
+                (
+                    output,
+                    s.take_readback(),
+                    s.stick.dragging(),
+                    adjusting && !s.adjusting(),
+                )
+            });
         self.revision.update(|n| *n += 1);
         // Release, cancellation and the safety timeout all end the drag.
         if !dragging && self.stick_offset.get_untracked() != (0., 0.) {
@@ -106,28 +120,45 @@ impl Ui {
         if let Some(job) = pending {
             self.schedule(job);
         }
+        if released {
+            self.resume_queue();
+        }
         output
     }
     fn schedule(self, job: Readback) {
         let delay = job.delay();
+        if delay.is_zero() {
+            self.enqueue(job);
+        } else {
+            self.owner
+                .run(|| set_timeout(delay, move || self.enqueue(job)));
+        }
+    }
+
+    fn enqueue(self, job: Readback) {
+        self.state.with(|s| s.queue.push(job));
+        self.resume_queue();
+    }
+
+    fn resume_queue(self) {
+        if !self.state.with(|s| s.queue.start(&s.app)) {
+            return;
+        }
         self.owner.run(|| {
-            set_timeout(delay, move || {
-                #[cfg(target_os = "macos")]
-                self.update(|s| s.verify(job));
-                #[cfg(windows)]
-                if let Some(reader) = self.read(|s| s.reader(&job)) {
-                    self.owner.run(|| {
-                        nsh_core::prelude::spawn(async move {
-                            if let Ok((job, result)) = nsh_core::prelude::blocking(move || {
-                                let result = job.read(&reader);
-                                (job, result)
-                            })
+            nsh_core::prelude::spawn(async move {
+                while let Some(job) = self.state.with(|s| s.queue.next_job(&s.app)) {
+                    let source = self.state.with(|s| s.app.reader(&job));
+                    let result = match source {
+                        Some(source) => nsh_core::prelude::blocking(move || source.run())
                             .await
-                            {
-                                self.update(|s| s.verify(job, result));
-                            }
-                        })
-                    });
+                            .ok()
+                            .flatten(),
+                        None => {
+                            self.state.with(|s| s.app.discard(&job));
+                            continue;
+                        }
+                    };
+                    self.update(|s| s.complete(job, result));
                 }
             })
         });
