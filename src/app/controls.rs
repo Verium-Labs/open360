@@ -15,7 +15,7 @@ impl ZoomHold {
         self.remainder += self.rate * elapsed;
         let steps = self.remainder.round();
         self.remainder -= steps;
-        steps as i32 * 10
+        steps as i32
     }
 }
 
@@ -101,8 +101,11 @@ impl Open360 {
         if !self.ok[2] {
             return None;
         }
-        // Read the camera once per gesture, not on each repeat.
-        self.sync_position();
+        // Pick up external changes, but continue a recently requested zoom
+        // until the camera has had time to confirm it.
+        if self.pending_zoom.is_none() {
+            self.sync_position();
+        }
         let start = Instant::now();
         self.zoom_hold = Some(ZoomHold {
             start,
@@ -126,8 +129,11 @@ impl Open360 {
             return 0.;
         };
         let offset = (dy / 28.).clamp(-1., 1.);
-        // Ten percent neutral zone, then up to twelve 0.1x steps per second.
-        let rate = -offset.signum() * ((offset.abs() - 0.1).max(0.) / 0.9).powf(1.4) * 12.;
+        // Base speed is 120 hundredths per second at full travel.
+        let rate = -offset.signum()
+            * ((offset.abs() - 0.1).max(0.) / 0.9).powf(1.4)
+            * 120.
+            * super::DRAG_SENSITIVITY;
         if rate * hold.rate <= 0. {
             hold.remainder = 0.;
             hold.last = Instant::now();
@@ -214,19 +220,50 @@ fn exposure_buttons_respect_drag_and_limits() {
 }
 
 #[test]
+fn consecutive_zoom_drags_continue_from_the_last_release() {
+    let mut app = Open360::new(true);
+    app.zoom(55);
+    for level in [155, 156, 157] {
+        let start = app.begin_zoom().unwrap();
+        assert_eq!(app.values()[2], level);
+        app.steer_zoom(-10.);
+        let hold = app.zoom_hold.as_ref().unwrap();
+        let tick = hold.last + Duration::from_secs_f32(1. / hold.rate);
+        assert!(app.tick_zoom(start, tick));
+        app.end_zoom();
+        assert_eq!(app.values()[2], level + 1);
+    }
+}
+
+#[test]
+fn gentle_rocker_drag_moves_one_hundredth_in_either_direction() {
+    let mut app = Open360::new(true);
+    for (dy, expected) in [(-10., 101), (10., 100)] {
+        let start = app.begin_zoom().unwrap();
+        app.steer_zoom(dy);
+        let hold = app.zoom_hold.as_ref().unwrap();
+        let tick = hold.last + Duration::from_secs_f32(1. / hold.rate.abs());
+        assert!(app.tick_zoom(start, tick));
+        app.end_zoom();
+        assert_eq!(app.values()[2], expected);
+    }
+}
+
+#[test]
 fn rocker_speed_direction_limits_and_cancellation() {
     let mut app = Open360::new(true);
     let start = app.begin_zoom().unwrap();
     app.steer_zoom(2.);
     assert_eq!(app.zoom_hold.as_ref().unwrap().rate, 0.);
     app.steer_zoom(-14.);
-    assert!((0.0..6.0).contains(&app.zoom_hold.as_ref().unwrap().rate));
+    assert!((0.0..60.0).contains(&app.zoom_hold.as_ref().unwrap().rate));
     assert_eq!(app.steer_zoom(-90.), -1.);
     let tick = app.zoom_hold.as_ref().unwrap().last + Duration::from_millis(85);
     assert!(app.tick_zoom(start, tick));
     app.end_zoom();
     assert!(!app.repeat_zoom(start));
-    assert_eq!(app.v[2], 110);
+    let step = (120. * super::DRAG_SENSITIVITY * 0.085).round() as i32;
+    assert_eq!(app.v[2], 100 + step);
     let next = app.begin_zoom().unwrap();
     assert!(!app.repeat_zoom(start));
     app.steer_zoom(28.);
@@ -246,7 +283,8 @@ fn rocker_reverses_and_stops_on_timeout_or_disconnect() {
     let mut app = Open360::new(true);
     app.zoom(100);
     let start = app.begin_zoom().unwrap();
-    for (dy, expected) in [(-28., 210), (28., 200), (0., 200)] {
+    let step = (120. * super::DRAG_SENSITIVITY * 0.085).round() as i32;
+    for (dy, expected) in [(-28., 200 + step), (28., 200), (0., 200)] {
         app.steer_zoom(dy);
         let tick = app.zoom_hold.as_ref().unwrap().last + Duration::from_millis(85);
         assert!(app.tick_zoom(start, tick));

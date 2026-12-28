@@ -2,6 +2,7 @@ use super::{
     Ui,
     buttons::{button, fixed_button, hint, press_content},
     controls, modes,
+    scenes::TOOLBAR_TILE,
 };
 use crate::app::Panel;
 use nsh_core::{
@@ -11,7 +12,84 @@ use nsh_core::{
 };
 
 const WIDTH: f32 = 657.;
-const PRESETS_WIDTH: f32 = 136.;
+const PRESET_GAP: f32 = 12.;
+const PRESET_PADDING: f32 = 16.;
+
+fn row_width(count: usize, available: f32) -> f32 {
+    if count == 0 {
+        return WIDTH;
+    }
+    // Reserve both margins and the divider, then fit as many whole tiles as possible.
+    let first = WIDTH + 2. * PRESET_PADDING + TOOLBAR_TILE + 1.;
+    let pitch = TOOLBAR_TILE + PRESET_GAP;
+    let extra = ((available - first) / pitch).floor().max(0.);
+    first + ((count - 1) as f32).min(extra) * pitch
+}
+
+// Keep at least one preset visible. Scale the entire row only when even
+// the minimum layout would extend beyond the display.
+fn toolbar_width(count: usize, available: f32) -> f32 {
+    row_width(count, available).min(available)
+}
+
+fn fitted_origin(
+    b: nsh_core::Bounds<nsh_core::Points>,
+    origin: nsh_core::Point<nsh_core::Points>,
+    width: f32,
+) -> (f32, f32) {
+    let x = origin.x.0.clamp(
+        b.origin.x.0,
+        b.origin.x.0 + (b.size.width.0 - width).max(0.),
+    );
+    let y = origin.y.0.clamp(
+        b.origin.y.0,
+        b.origin.y.0 + (b.size.height.0 - HEIGHT).max(0.),
+    );
+    (x, y)
+}
+
+fn fit_toolbar(
+    win: &desktop::WindowRef,
+    id: nsh_core::desktop::DisplayId,
+    count: usize,
+    space: Signal<f32>,
+) -> Option<(u64, f32, f32)> {
+    let state = win.state()?;
+    let display = desktop::displays().into_iter().find(|d| d.id == id)?;
+    let b = display.visible_bounds;
+    let available = b.size.width.0;
+    let width = toolbar_width(count, available);
+    let (x, y) = fitted_origin(b, state.bounds.origin, width);
+    if space.get_untracked() != available {
+        space.set(available);
+    }
+    if state.bounds.size.width.0 != width
+        || state.bounds.origin.x.0 != x
+        || state.bounds.origin.y.0 != y
+    {
+        win.set_bounds(nsh_core::desktop::WindowFrame {
+            x: Some(px(x)),
+            y: Some(px(y)),
+            width: Some(px(width)),
+            ..Default::default()
+        });
+    }
+    Some((id.0, x, y))
+}
+
+#[test]
+fn toolbar_grows_one_tile_at_a_time_and_scrolls_when_full() {
+    assert_eq!(toolbar_width(0, 1440.), WIDTH);
+    assert_eq!(toolbar_width(0, 600.), 600.);
+    assert_eq!(toolbar_width(1, 684.), 684.);
+    assert_eq!(toolbar_width(12, 640.), 640.);
+    assert_eq!(row_width(12, 640.), row_width(1, 1440.));
+    assert_eq!(toolbar_width(2, 1440.), WIDTH + 105.);
+    assert_eq!(toolbar_width(3, 1440.), WIDTH + 147.);
+    assert_eq!(toolbar_width(4, 1440.), WIDTH + 189.);
+    assert_eq!(toolbar_width(12, 820.), toolbar_width(3, 820.));
+}
+
 const HEIGHT: f32 = 64.;
 const RESET: &str = "M4 4v5h5M4 9a8.5 8.5 0 1 1 0 6";
 
@@ -74,12 +152,19 @@ fn restore_requires_the_same_display_and_room_for_the_entire_toolbar() {
         Size::new(px(1200.), px(900.)),
     );
     let screens = [Display::new(DisplayId(7), b, b, false)];
+    let (x, y) = fitted_origin(b, Point::new(px(-1250.), px(-20.)), WIDTH);
+    assert_eq!((x, y), (-1200., 24.));
+    assert!(can_restore(&screens, (7, x, y), WIDTH));
+    assert_eq!(
+        fitted_origin(b, Point::new(px(-10.), px(900.)), WIDTH),
+        (-WIDTH, 860.)
+    );
     assert!(can_restore(&screens, (7, -WIDTH, 860.), WIDTH));
     assert!(!can_restore(&screens, (8, -WIDTH, 860.), WIDTH));
     assert!(!can_restore(
         &screens,
         (7, -WIDTH, 860.),
-        WIDTH + PRESETS_WIDTH + 1.
+        toolbar_width(2, 1200.)
     ));
     assert!(!can_restore(&screens, (7, -WIDTH, 861.), WIDTH));
     assert!(!can_restore(&screens, (7, -WIDTH, 0.), WIDTH));
@@ -92,11 +177,20 @@ pub fn window(ui: Ui, compact: Signal<bool>) -> impl IntoElement {
     attributes.level = Some(WindowLevel::Floating);
     attributes.resizable = Some(false);
     attributes.transparent = Some(true);
-    let width = if ui.read(|s| s.presets().is_empty()) {
-        WIDTH
-    } else {
-        WIDTH + PRESETS_WIDTH + 1.
-    };
+    // Presets are edited in the controller. Recalculate on every toolbar launch.
+    let display = main.state().and_then(|state| state.display);
+    let screens = desktop::displays();
+    let saved = crate::preferences::get().toolbar_position;
+    let screen = screens
+        .iter()
+        .find(|d| saved.is_some_and(|(id, _, _)| id == d.id.0))
+        .or_else(|| screens.iter().find(|d| Some(d.id) == display))
+        .or_else(|| screens.iter().find(|d| d.primary));
+    let available = screen.map_or(f32::INFINITY, |d| d.visible_bounds.size.width.0);
+    let count = ui.read(|s| s.presets().len());
+    let width = toolbar_width(count, available);
+    let space = signal(available);
+    let row = move || row_width(count, space.get());
     let mut bar = desktop::window()
         .id("toolbar")
         .title(move || {
@@ -106,16 +200,18 @@ pub fn window(ui: Ui, compact: Signal<bool>) -> impl IntoElement {
         .attributes(attributes)
         .default_size(nsh_core::Size::new(px(width), px(HEIGHT)))
         .open(compact);
-    let display = main.state().and_then(|state| state.display);
-    let screens = desktop::displays();
-    let saved = crate::preferences::get().toolbar_position;
+    let saved = saved.map(|(id, x, y)| {
+        let x = if let Some(d) = screen.filter(|d| d.id.0 == id) {
+            let b = d.visible_bounds;
+            x.min(b.origin.x.0 + b.size.width.0 - width)
+        } else {
+            x
+        };
+        (id, x, y)
+    });
     if let Some((_, x, y)) = saved.filter(|&pos| can_restore(&screens, pos, width)) {
         bar = bar.default_position(WindowPosition::At(nsh_core::Point::new(px(x), px(y))));
-    } else if let Some(screen) = screens
-        .iter()
-        .find(|d| Some(d.id) == display)
-        .or_else(|| screens.iter().find(|d| d.primary))
-    {
+    } else if let Some(screen) = screen {
         let b = screen.visible_bounds;
         bar = bar.default_position(WindowPosition::At(nsh_core::Point::new(
             px(b.origin.x.0 + (b.size.width.0 - width) / 2.),
@@ -145,11 +241,15 @@ pub fn window(ui: Ui, compact: Signal<bool>) -> impl IntoElement {
                     ui.update(|s| s.stop_input())
                 }
             });
+            let moved = win.clone();
+            win.on_display_change(move |id| {
+                fit_toolbar(&moved, id, count, space);
+            });
             let drag = win.clone();
             let released = win.clone();
             let key = win.clone();
             on_key("mod+w", move |_| key.close());
-            view()
+            let content = view()
                 .direction(super::style::direction())
                 .flex_row()
                 .items_center()
@@ -175,14 +275,15 @@ pub fn window(ui: Ui, compact: Signal<bool>) -> impl IntoElement {
                 .on_responder_release(move |_: &ResponderEvent| {
                     if let Some(state) = released.state()
                         && let Some(id) = state.display
+                        && let Some(position) = fit_toolbar(&released, id, count, space)
                     {
-                        let p = state.bounds.origin;
-                        crate::preferences::update(|prefs| {
-                            prefs.toolbar_position = Some((id.0, p.x.0, p.y.0))
-                        });
+                        crate::preferences::update(|prefs| prefs.toolbar_position = Some(position));
                     }
                 })
-                .size_full()
+                .w(move || px(row()))
+                .h(px(HEIGHT))
+                .flex_none()
+                .scale(move || (space.get() / row()).min(1.))
                 .rounded(px(13.))
                 .overflow_hidden()
                 .bg(rgb(crate::ui::palette().background))
@@ -204,7 +305,7 @@ pub fn window(ui: Ui, compact: Signal<bool>) -> impl IntoElement {
                 .child(divider())
                 .child(when(
                     move || ui.read(|s| !s.presets().is_empty()),
-                    move || presets(ui),
+                    move || presets(ui, move || row() - WIDTH - 1.),
                 ))
                 .child(when(move || ui.read(|s| !s.presets().is_empty()), divider))
                 .child(
@@ -224,7 +325,12 @@ pub fn window(ui: Ui, compact: Signal<bool>) -> impl IntoElement {
                         .child(unavailable("Gesture control unavailable", HAND))
                         .child(unavailable("Remote control unavailable", REMOTE))
                         .child(color(ui)),
-                )
+                );
+            view()
+                .size_full()
+                .items_center()
+                .justify_center()
+                .child(content)
         })
     })
 }
@@ -267,9 +373,9 @@ fn framing(ui: Ui) -> impl IntoElement {
         .flex_row()
         .items_center()
         .child(view().mx(px(18.)).child(stick))
-        .child(controls::zoom_button(ui, 1, true, offset))
-        .child(controls::zoom_rocker(ui, true, offset))
         .child(controls::zoom_button(ui, -1, true, offset))
+        .child(controls::zoom_rocker(ui, true, offset))
+        .child(controls::zoom_button(ui, 1, true, offset))
         .child(
             view().ml(px(8.)).child(
                 action("Reset view", RESET, 40.)
@@ -278,14 +384,14 @@ fn framing(ui: Ui) -> impl IntoElement {
         )
 }
 
-fn presets(ui: Ui) -> impl IntoElement {
-    view().w(px(PRESETS_WIDTH)).items_center().child(
+fn presets(ui: Ui, width: impl Fn() -> f32 + Copy + 'static) -> impl IntoElement {
+    view().w(move || px(width())).items_center().child(
         scroll()
             .horizontal()
             .scrollbar(false)
-            .w(px(118.))
-            .h(px(58.))
-            .child(view().flex_row().gap(px(4.)).child(each(
+            .w(move || px(width() - 2. * PRESET_PADDING))
+            .h(px(TOOLBAR_TILE))
+            .child(view().flex_row().gap(px(PRESET_GAP)).child(each(
                 move || ui.read(|s| (0..s.presets().len()).collect::<Vec<_>>()),
                 |i| *i,
                 move |id, _| super::scenes::tile(ui, id.get_untracked(), true),
