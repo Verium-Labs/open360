@@ -75,45 +75,88 @@ pub(crate) fn toggle(ui: Ui, host: ElementRef) {
 }
 
 fn preview(ui: Ui, host: ElementRef) -> impl IntoElement {
-    let src = ImageSrc::rgba(
-        1024,
-        384,
-        &include_bytes!(concat!(env!("OUT_DIR"), "/preview.rgba"))[..],
-    );
-    let offset = signal(60f32);
+    let size = signal((0f32, 0f32));
     let placeholder = move || {
+        let p = super::palette();
+        let light = p.text == super::style::LIGHT.text;
+        let (sky, glow, screen, edge, shine) = if light {
+            (0xffffff, 0xcbd4df, 0xf6f8fa, 0x9ca6b1, 0x505b66)
+        } else {
+            (0x020304, 0x303841, 0x030405, 0x30363f, 0xc4cbd4)
+        };
+        let width = move || size.get().0;
+        let height = move || size.get().1;
+        let camera_width = move || (height() * 0.32).min(width() * 0.27).min(210.);
+        let horizon = move || height() * 0.32;
+        // Keep the edge's total rise below a quarter of the panel height on ultrawide windows.
+        let tilt = move || {
+            (0.24 * height() / width().max(1.))
+                .atan()
+                .to_degrees()
+                .min(5.)
+        };
+        let bleed = move || height() * 0.04;
         view()
-        .absolute()
-        .inset_0()
-        .bg(rgb(0x060606))
-        .child(
-            image(src.clone())
+            .absolute()
+            .inset_0()
+            .items_center()
+            .bg_linear_to_b()
+            .gradient_from(rgb(sky))
+            .gradient_via(rgb(if light { 0xe7ecf2 } else { 0x14191f }))
+            .gradient_to(rgb(glow))
+            .child(
+                view()
+                    .absolute()
+                    .left(move || px(-bleed()))
+                    .bottom(move || px(-horizon()))
+                    .w(move || px(width() + 2. * bleed()))
+                    .h(move || px(2. * horizon()))
+                    .rotate(move || deg(-tilt()))
+                    .bg(rgb(screen))
+                    .child(
+                        view()
+                            .h(px(2.))
+                            .bg_linear_to_r()
+                            .gradient_from(rgb(edge))
+                            .gradient_via(rgb(shine))
+                            .gradient_to(rgb(edge)),
+                    ),
+            )
+            .child(
+                image(ImageSrc::rgba(
+                    200,
+                    130,
+                    &include_bytes!(concat!(env!("OUT_DIR"), "/preview.rgba"))[..],
+                ))
                 .absolute()
-                .bottom(px(0.))
-                .w_full()
-                .aspect_ratio(8. / 3.),
-        )
-        .child(
-            view()
-                .mt(move || px(offset.get()))
-                .items_center()
-                .gap(px(5.))
-                .child(
-                    text(move || {ui.style.get();crate::ui::tr("Preview closed")})
-                        .text_size(px(16.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(0xffffff)),
-                )
-                .child(
-                    text(
-                        move || {ui.style.get();crate::ui::tr("You can select Insta360 Link in third-party applications to stream video.")},
+                .left(move || px((width() - camera_width()) / 2.))
+                .bottom(move || px(horizon() - camera_width() * 0.045))
+                .w(move || px(camera_width()))
+                .h(move || px(camera_width() * 0.65)),
+            )
+            .child(
+                view()
+                    .w_full()
+                    .h(move || px(height() - horizon() - camera_width() * 0.65))
+                    .justify_center()
+                    .items_center()
+                    .gap(px(5.))
+                    .child(
+                        text(crate::ui::tr("Preview closed"))
+                            .text_size(move || px((height() * 0.032).clamp(16., 21.)))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(p.text)),
                     )
-                    .px(px(20.))
-                    .text_center()
-                    .text_color(rgb(0xa0a1a3))
-                    .text_size(px(12.)),
-                ),
-        )
+                    .child(
+                        text(crate::ui::tr(
+                            "You can select Insta360 Link in third-party applications to stream video.",
+                        ))
+                        .px(px(20.))
+                        .text_center()
+                        .text_color(rgb(if light { p.muted } else { p.subtle }))
+                        .text_size(move || px((height() * 0.022).clamp(12., 15.))),
+                    ),
+            )
     };
     #[cfg(windows)]
     let live = when(
@@ -159,11 +202,11 @@ fn preview(ui: Ui, host: ElementRef) -> impl IntoElement {
         .overflow_hidden()
         .rounded(px(12.))
         .on_layout(move |b: &nsh_core::Bounds<nsh_core::Points>| {
-            offset.set(b.size.height.0 * 0.092);
+            size.set((b.size.width.0, b.size.height.0));
         })
         .child(when(
             move || ui.read(|s| !s.preview().is_live()),
-            placeholder,
+            move || ui.styled(placeholder),
         ));
     #[cfg(windows)]
     let panel = panel.child(live);

@@ -107,7 +107,7 @@ pub(super) fn tile(ui: Ui, i: usize, compact: bool) -> impl IntoElement {
     let size = if compact { TOOLBAR_TILE } else { 49. };
     let radius = if compact { 7. } else { 10. };
     let colors = crate::ui::palette();
-    let thumbnail = super::buttons::tile_artwork(size, size, colors.tinted)
+    let thumbnail = super::buttons::tile_artwork(size, size, colors.selected)
         .rounded(px(radius))
         .overflow_hidden()
         .border_2()
@@ -115,7 +115,7 @@ pub(super) fn tile(ui: Ui, i: usize, compact: bool) -> impl IntoElement {
             rgb(if selected() {
                 colors.accent
             } else {
-                colors.tinted
+                colors.selected
             })
         })
         .items_center()
