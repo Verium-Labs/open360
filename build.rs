@@ -24,11 +24,17 @@ fn main() {
     match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
         Ok("macos") => {}
         Ok("windows") => {
-            println!("cargo:rerun-if-changed=packaging/open360.rc");
+            println!("cargo:rerun-if-changed=Cargo.toml");
+            let manifest: toml::Value = include_str!("Cargo.toml").parse().unwrap();
+            let build = manifest["package"]["metadata"]["release"]["build"]
+                .as_integer()
+                .unwrap();
+            println!("cargo:rustc-env=OPEN360_BUILD={build}");
+            println!("cargo:rerun-if-changed=assets/windows/open360.rc");
             println!("cargo:rerun-if-changed=assets/Open360.ico");
             let version = std::env::var("CARGO_PKG_VERSION").unwrap();
             let numeric = version.replace("-alpha.", ".").replace('.', ",");
-            let resource = std::fs::read_to_string("packaging/open360.rc")
+            let resource = std::fs::read_to_string("assets/windows/open360.rc")
                 .unwrap()
                 .replace("@NUMERIC@", &numeric)
                 .replace("@VERSION@", &version);

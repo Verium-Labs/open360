@@ -23,9 +23,26 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          # Stable releases also graduate alpha testers to the stable channel.
+          # Tags can finish out of order. Rank by the build in the asset label,
+          # reading the feed itself for older releases without labels.
           gh api --paginate "repos/$GH_REPO/releases?per_page=100" --slurp |
-            jq -r 'add | map(select(.draft == false and any(.assets[]; .name == "macos.xml"))) | sort_by(.published_at) | reverse | .[].tag_name' > tags
+            jq -r '.[][] | select(.draft == false) | .tag_name as $tag |
+              select($tag | test("^v[0-9]+[.][0-9]+[.][0-9]+(-alpha[.][0-9]+)?$")) |
+              .assets[] | select(.name == "macos.xml") |
+              [$tag, .id, (.label // "")] | @tsv' > assets
+          label_pattern='^macos[.]xml \(build ([0-9]+)\)$'
+          while IFS=$'\t' read -r tag asset label; do
+            if [[ "$label" =~ $label_pattern ]]; then
+              build=${BASH_REMATCH[1]}
+            else
+              build=$(gh api -H 'Accept: application/octet-stream' "repos/$GH_REPO/releases/assets/$asset" |
+                sed -n 's|.*<sparkle:version>\([0-9][0-9]*\)</sparkle:version>.*|\1|p')
+            fi
+            [[ "$build" =~ ^[0-9]+$ ]] || { echo "Invalid build for $tag" >&2; exit 1; }
+            printf '%s %s\n' "$build" "$tag"
+          done < assets | sort -nr > builds
+          cut -d ' ' -f2 builds > tags
+          # Stable releases also graduate alpha testers to the stable channel.
           for channel in alpha stable; do
             pattern='^v[0-9]+\.[0-9]+\.[0-9]+$'
             if [[ "$channel" == alpha ]]; then pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-alpha\.[0-9]+)?$'; fi
