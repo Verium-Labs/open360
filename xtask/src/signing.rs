@@ -5,7 +5,8 @@ use ed25519_dalek::SigningKey;
 use std::{
     env,
     io::{self, Write},
-    process::{Command, Stdio},
+    path::Path,
+    process::{Command, Output, Stdio},
 };
 
 pub fn generate() -> Result<SigningKey> {
@@ -102,4 +103,48 @@ fn check_matching_keys() {
     check(&value, &public(&key)).unwrap();
     assert!(check(&value, &public(&generate().unwrap())).is_err());
     assert!(check("invalid", &public(&key)).is_err());
+}
+
+fn sparkle(key: &str, operation: &str, path: &Path, signature: &str) -> Result<Output> {
+    let mut command = Command::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../build/sdk/bin/sign_update"
+    ));
+    command
+        .env_remove("OPEN360_MACOS_PRIVATE_KEY")
+        .env_remove("OPEN360_WINDOWS_PRIVATE_KEY")
+        .args(["--ed-key-file", "-", operation])
+        .arg(path);
+    if !signature.is_empty() {
+        command.arg(signature);
+    }
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .context("run cargo xtask sdk to prepare Sparkle")?;
+    writeln!(child.stdin.take().unwrap(), "{key}")?;
+    Ok(child.wait_with_output()?)
+}
+
+pub fn sign(key: &str, path: &Path) -> Result<String> {
+    let result = sparkle(key, "-p", path, "")?;
+    ensure!(result.status.success(), "Failed to sign {}", path.display());
+    let signature = String::from_utf8(result.stdout)?.trim().to_owned();
+    // Sparkle embeds the signature in XML, but returns it for archives.
+    ensure!(
+        signature.is_empty() == (path.extension().unwrap() == "xml"),
+        "unexpected signature format"
+    );
+    verify(key, path, &signature)?;
+    Ok(signature)
+}
+
+pub fn verify(key: &str, path: &Path, signature: &str) -> Result<()> {
+    ensure!(
+        sparkle(key, "--verify", path, signature)?.status.success(),
+        "Verification failed for {}",
+        path.display()
+    );
+    Ok(())
 }

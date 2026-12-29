@@ -3,16 +3,18 @@ name: Build, test and release
 on:
   pull_request:
   push:
-    branches: ["**"]
+    branches: [main]
     tags: ["v*"]
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
   check:
-    outputs:
-      build: ${{ steps.package.outputs.build }}
     strategy:
       fail-fast: false
       matrix:
@@ -39,8 +41,7 @@ jobs:
           if ! test -f '/c/Program Files (x86)/Inno Setup 6/ISCC.exe'; then
             choco install innosetup --version=6.7.1 --yes --no-progress
           fi
-      - id: package
-        run: cargo xtask package
+      - run: cargo xtask package
       - run: cargo xtask verify
         env:
           OPEN360_DISPOSABLE: '1'
@@ -56,7 +57,10 @@ jobs:
     needs: check
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: blacksmith-6vcpu-macos-26
-    concurrency: release-build-${{ needs.check.outputs.build }}
+    # Check and publish one build at a time across both update channels.
+    concurrency:
+      group: publish-release
+      queue: max
     environment: release
     permissions:
       contents: write

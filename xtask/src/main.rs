@@ -5,13 +5,14 @@ use std::{
     process::Command,
 };
 
+mod feeds;
+mod github;
 #[cfg(target_os = "macos")]
 #[path = "macos.rs"]
 mod platform;
 #[cfg(windows)]
 #[path = "windows.rs"]
 mod platform;
-mod release;
 mod sdk;
 mod signing;
 
@@ -75,14 +76,6 @@ fn run(cmd: &mut Command) -> Result<()> {
 fn package(project: &Project) -> Result<()> {
     if env::var("GITHUB_REF_TYPE").as_deref() == Ok("tag") {
         project.validate_tag(&env::var("GITHUB_REF_NAME")?)?;
-        if let Some(output) = env::var_os("GITHUB_OUTPUT") {
-            use std::io::Write;
-            writeln!(
-                fs::OpenOptions::new().append(true).open(output)?,
-                "build={}",
-                project.build
-            )?;
-        }
         ensure!(
             env::var_os("OPEN360_SDK").is_some(),
             "tag builds require the updater SDK"
@@ -118,17 +111,44 @@ fn package(project: &Project) -> Result<()> {
     platform::package(project, &target.join(platform::TARGET).join("release"))
 }
 
+const HELP: &str = "\
+Open360 Link packaging and releases
+
+Usage: cargo xtask <command>
+
+  package   Build a macOS DMG or Windows installer and ZIP in dist/packages/
+  verify    Check the DMG on macOS or test installation on disposable Windows CI
+  sdk       Prepare the pinned updater SDK and configure subsequent CI steps
+  setup     Generate missing updater keys on a trusted Mac
+
+Release automation (CI only)
+  release   Sign packages and generate update feeds using the release secrets
+  publish   Check the tag and build number, then publish the GitHub release
+
+Options
+  -h, --help    Show this help";
+
 fn main() -> Result<()> {
+    let mut args = env::args().skip(1);
+    let command = args.next().unwrap_or_else(|| "--help".into());
+    ensure!(
+        args.next().is_none(),
+        "expected one command. See cargo xtask --help"
+    );
+    if matches!(command.as_str(), "-h" | "--help" | "help") {
+        println!("{HELP}");
+        return Ok(());
+    };
     env::set_current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap())?;
     let project = Project::load()?;
-    match env::args().nth(1).as_deref() {
-        Some("setup") => signing::setup(&project),
-        Some("sdk") => sdk::prepare(&project),
-        Some("package") => package(&project),
-        Some("verify") => platform::verify(&project),
-        Some("release") => release::release(&project),
-        Some("publish") => release::publish(&project),
-        _ => bail!("Usage: cargo xtask setup | sdk | package | verify | release | publish"),
+    match command.as_str() {
+        "setup" => signing::setup(&project),
+        "sdk" => sdk::prepare(&project),
+        "package" => package(&project),
+        "verify" => platform::verify(&project),
+        "release" => feeds::generate(&project),
+        "publish" => github::publish(&project),
+        _ => bail!("unknown command '{command}'. See cargo xtask --help"),
     }
 }
 
