@@ -95,7 +95,7 @@ pub(super) fn start() -> bool {
     let key = CString::new(env!("OPEN360_WINDOWS_KEY")).unwrap();
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<_>>();
     let version = wide(env!("CARGO_PKG_VERSION"));
-    let build = wide(include_str!("../../packaging/build-number").trim());
+    let build = wide(env!("OPEN360_BUILD"));
     // SAFETY: the SDK copies the strings on configuration. All callbacks
     // have static lifetimes and share only atomics with the UI thread.
     unsafe {

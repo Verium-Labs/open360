@@ -40,6 +40,7 @@ windows = { version = "0.62", features = [
 nsh-platform-windows = { version = "=0.10.1", default-features = false }
 
 [build-dependencies]
+toml = "0.8"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 embed-resource = "3.0.12"
 
@@ -49,3 +50,14 @@ debug = 0
 [profile.release]
 opt-level = "s"
 strip = true
+
+[workspace]
+members = ["xtask"]
+default-members = ["."]
+
+[package.metadata.release]
+build = 3
+
+[package.metadata.release.keys]
+macos = ""
+windows = ""
