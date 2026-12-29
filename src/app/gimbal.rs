@@ -55,7 +55,9 @@ impl Open360 {
         } else {
             1.
         };
-        for (i, d) in [x, -y].into_iter().enumerate() {
+        // Keep the stick in screen coordinates and map pan to the camera here.
+        let pan = if self.mirrored() { x } else { -x };
+        for (i, d) in [pan, -y].into_iter().enumerate() {
             self.v[i] = (self.v[i] + (d * 150. * gain).round() as i32)
                 .clamp(if i == 1 { min_tilt } else { LIMITS[i].0 }, LIMITS[i].1);
         }
@@ -128,10 +130,10 @@ fn nudges_respect_dead_zone_and_keep_tilt_above_park() {
     assert_eq!(s.v, initial);
     s.stick.offset = (24., -24.);
     s.nudge();
-    assert_eq!(&s.v[..2], &[3600, 3600]);
+    assert_eq!(&s.v[..2], &[-3600, 3600]);
     s.v[0] = LIMITS[0].1 - 1;
     s.v[1] = -251999;
-    s.stick.offset = (24., 24.);
+    s.stick.offset = (-24., 24.);
     s.nudge();
     assert_eq!(&s.v[..2], &[LIMITS[0].1, -252000]);
     assert_eq!(&s.v[2..], &initial[2..]);
@@ -160,20 +162,40 @@ fn overhead_pan_preserves_tilt_and_stops_when_preview_closes() {
     assert!(s.begin_hold(0).is_none());
     s.mode = Some(crate::camera::Mode::Overhead);
     let hold = s.begin_hold(0).unwrap();
-    assert_eq!(&s.v[..2], &[3600, -315720]);
+    assert_eq!(&s.v[..2], &[-3600, -315720]);
     s.preview = super::Preview::Closed;
     assert!(!s.continue_hold(hold));
     assert!(s.begin_hold(0).is_none());
 }
 
 #[test]
+fn pan_follows_mirror_setting_for_both_arrows() {
+    let mut s = Open360::new(true);
+    for (mirrored, right) in [(false, -3600), (true, 3600)] {
+        assert_eq!(s.mirrored(), mirrored);
+        s.begin_hold(0).unwrap();
+        assert_eq!(s.v[0], right);
+        s.begin_hold(2).unwrap();
+        assert_eq!(s.v[0], 0);
+        s.stick.stop();
+        s.flip();
+    }
+}
+
+#[test]
 fn drag_gain_leaves_arrow_steps_unchanged() {
     let mut s = Open360::new(true);
     s.begin_hold(0).unwrap();
-    assert_eq!(s.v[0], 3600);
+    assert_eq!(s.v[0], -3600);
     s.begin_hold(4).unwrap();
     s.stick.drag(24., -24.);
     s.nudge();
     let step = (3600. * super::DRAG_SENSITIVITY).round() as i32;
-    assert_eq!(&s.v[..2], &[3600 + step, step]);
+    assert_eq!(&s.v[..2], &[-3600 - step, step]);
+    s.stick.stop();
+    s.flip();
+    s.begin_hold(4).unwrap();
+    s.stick.drag(24., -24.);
+    s.nudge();
+    assert_eq!(&s.v[..2], &[-3600, 2 * step]);
 }
